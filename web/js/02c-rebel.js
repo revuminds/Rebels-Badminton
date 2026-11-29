@@ -130,7 +130,10 @@ function rebelNotes(g,now){const d=g.d,N=[],P=rbProj(g),el=onIds(d).filter(id=>e
   const T=rbTimes(g,now),nf=T.filter(z=>!z.fit).length;if(nf)N.push(['w','Time tight: '+pl(nf,'game')+' won’t fit the booked time — Update drops fill-in games first']);
   if(g.st&&now-g.st>60*60e3){const st=fi.filter(id=>!(P[id]||0));if(st.length)N.push(['w','Fill-ins with no game yet: '+st.map(nm).join(', ')+' — Update adds one if time allows'])}
   else if(g.st&&now-g.st<30*60e3&&fi.length)N.push(['mu','First 30 min are for the regulars — fill-ins ('+fi.map(nm).join(', ')+') come in after']);
-  (S.rules||[]).filter(r=>r.on).forEach(r=>N.push(['mu','Learned from you: '+r.why]));return N}
+  (S.rules||[]).filter(r=>r.on).forEach(r=>N.push(['mu','Learned from you: '+r.why]));
+  {const ls=lrnSummary(3);if(ls.length)N.push(['mu','Learned: '+ls.join(' · ')+' (reset in Settings → Learned rules)'])}   /* v26.1 */
+  {const pv=plvNotes(reg).slice(0,3);if(pv.length)N.push(['mu',pv.join(' · ')+' (info only – your levels stay as set)'])}
+  return N}
 function rebelEnd(g){const d=g.d,cnt=counts(g,false),ids=Object.keys(cnt),reg=ids.filter(id=>!isDum(d,id)),fi=ids.filter(id=>isDum(d,id)),N=[];if(!g.hist.length)return N;
   const rc=reg.map(id=>cnt[id]);N.push(['mu','Rebel here — Raj, '+pl(g.hist.length,'game')+' played · regulars '+(rc.length?Math.min(...rc)+'–'+Math.max(...rc):'–')+' games'+(fi.length?' · fill-ins '+fi.map(id=>nameOf(id)+' '+cnt[id]).join(', '):'')]);
   const ot=g.hist.filter(h=>h.ot).length;if(ot)N.push(['mu',pl(ot,'overtime game')+' recorded']);return N.concat(rebelTips(d).map(m=>['mu',m]))}

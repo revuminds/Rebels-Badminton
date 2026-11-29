@@ -115,7 +115,7 @@ function geSave(){const e=ui.ge,g=G(e.d);if(e.ids.some(x=>!x)||new Set(e.ids).si
   const un=!e.st,st=tms(e.d,e.st),du=num(e.du);if(!un&&du<=0)return toast('Enter the duration (or clear the start time)');const sa=Math.max(0,Math.round(num(e.sa))),sb=Math.max(0,Math.round(num(e.sb)));
   const o=e.i>=0?g.hist[e.i]:null,se=scoreErr(sa,sb,gp(g,o));if(se)return toast(se);const h={r:o?o.r:0,c:+e.c||1,ids:e.ids.slice(),a:[nameOf(e.ids[0]),nameOf(e.ids[1])],b:[nameOf(e.ids[2]),nameOf(e.ids[3])],sa,sb,s:un?0:Math.round(du*60),at:un?(o?o.at:(g.st||bookStart(e.d))+(g.hist.length+1)*60000):st+du*60000,m:o?o.m:1};
   if(un)h.u=1;if(o&&o.n)h.n=o.n;if(o&&o.pts)h.pts=o.pts;
-  if(o)g.hist[e.i]=h;else g.hist.push(h);g.hist.sort((x,y)=>y.at-x.at);g.man=1;g.ros=[...new Set([...(g.ros||[]),...e.ids])];
+  if(o)g.hist[e.i]=h;else g.hist.push(h);g.hist.sort((x,y)=>y.at-x.at);g.man=1;benchPlayed(g,h);g.ros=[...new Set([...(g.ros||[]),...e.ids])];
   if(!g.st){g.st=Math.min(...g.hist.map(x=>x.at-x.s*1000));g.en=Math.max(...g.hist.map(x=>x.at))}
   else if(!running(g)&&g.en&&h.at>g.en)g.en=h.at;
   if(!isSched(e.d)){const D=day(e.d);D.sch=1}

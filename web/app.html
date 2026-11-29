@@ -538,7 +538,9 @@ main{padding-bottom:calc(var(--fh) + 40px)!important}
 /* (6) Rebel on the footer */
 #rebel{position:fixed;left:0;bottom:var(--fh);z-index:19;pointer-events:none;will-change:transform}
 #rebel[hidden]{display:none}
-.rbwrap{position:relative;pointer-events:auto;cursor:pointer;transform-origin:50% 100%}
+.rbwrap{position:relative;pointer-events:none;transform-origin:50% 100%}
+.rbhit{position:absolute;left:27%;right:27%;top:6%;bottom:0;pointer-events:auto;cursor:pointer}
+.app>main{padding-bottom:calc(var(--fh) + var(--rbh,40px) + 16px)!important}
 .rbspr{position:absolute;inset:0;background-repeat:no-repeat}
 .rbeyes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .rbwrap.breathe{animation:rbbr 2.6s ease-in-out infinite}

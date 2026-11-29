@@ -35,13 +35,14 @@ function counts(g,pending){const c={};g.hist.forEach(h=>h.ids.forEach(id=>c[id]=
   if(pending)g.cur.forEach(q=>{if(q&&q.every(Boolean))q.forEach(id=>c[id]=(c[id]||0)+1)});return c}
 function effMap(g){const b={};g.hist.slice().reverse().forEach(h=>{const m=Math.abs(h.sa-h.sb);const w=h.sa>h.sb?[h.ids[0],h.ids[1]]:[h.ids[2],h.ids[3]];
   h.ids.forEach(id=>{b[id]=Math.max(0,(b[id]||0)-.25)});if(m>=8&&h.sa!==h.sb)w.forEach(id=>{b[id]=Math.min(1.5,(b[id]||0)+.75)})});
-  const e={};S.players.forEach(p=>e[p.id]=p.lv+(b[p.id]||0));return e}
-function pairMaps(g){const p={},o={},wd={},xd={},wm={};g.hist.forEach(h=>{const[a1,a2,b1,b2]=h.ids;p[k2(a1,a2)]=(p[k2(a1,a2)]||0)+1;p[k2(b1,b2)]=(p[k2(b1,b2)]||0)+1;
+  const e={};S.players.forEach(p=>e[p.id]=plv(p.id)+(b[p.id]||0));return e}   /* v26.1: playing level, not the label */
+function pairMaps(g){const p={},o={},wd={},xd={},wm={},g4={};g.hist.forEach(h=>{const[a1,a2,b1,b2]=h.ids;{const k4=h.ids.slice().sort().join();g4[k4]=(g4[k4]||0)+1}p[k2(a1,a2)]=(p[k2(a1,a2)]||0)+1;p[k2(b1,b2)]=(p[k2(b1,b2)]||0)+1;
   [[a1,b1],[a1,b2],[a2,b1],[a2,b2]].forEach(([x,y])=>o[k2(x,y)]=(o[k2(x,y)]||0)+1);
   const nf=h.ids.filter(isF).length,m=nf===4?wd:nf===2?xd:nf===1?wm:null;if(m)h.ids.forEach(id=>{if(isF(id))m[id]=(m[id]||0)+1})});
   /* v16: women who already waited (owe) may play in a men's doubles game; WD/XD alternation only when ≥4 women are on */
   const owe=new Set(g.owe||[]),t=Date.now();if(running(g))Object.keys(g.since||{}).forEach(id=>{if(isF(id)&&t-g.since[id]>=REST)owe.add(id)});
-  return{p,o,wd,xd,wm,owe,alt:g.d?onIds(g.d).filter(isF).length>=4:false}}
+  const part=g.d?onIds(g.d).filter(id=>!isDum(g.d,id)).length:0;
+  return{p,o,wd,xd,wm,g4,rf:lrnRF(part,TGTS()),owe,alt:g.d?onIds(g.d).filter(isF).length>=4:false}}
 /* v16 gender: M/F on every player; no gender = cannot be scheduled. MD = 4 men, WD = 4 women, XD = each team 1M+1W */
 const sxOf=id=>{const p=P(id);return p&&p.sx||''};
 const isF=id=>sxOf(id)==='f';
@@ -65,7 +66,8 @@ function stacked(a1,a2,b1,b2){const s=x=>lvOf(x),A2=s(a1)+s(a2),B2=s(b1)+s(b2);
 function groupCost(q,e,pr){const w=WT(),v=q.map(id=>e[id]||0);const spread=Math.max(...v)-Math.min(...v);let best=null;
   for(const s of [[0,1,2,3],[0,2,1,3],[0,3,1,2]]){const[a1,a2,b1,b2]=s.map(k=>q[k]);const d=Math.abs((e[a1]||0)+(e[a2]||0)-(e[b1]||0)-(e[b2]||0));
     const rp=(pr.p[k2(a1,a2)]||0)+(pr.p[k2(b1,b2)]||0);const ro=[[a1,b1],[a1,b2],[a2,b1],[a2,b2]].reduce((t,[x,y])=>t+(pr.o[k2(x,y)]||0),0);
-    const c=d*w.bal+rp*w.rp+ro*w.ro+(stacked(a1,a2,b1,b2)?w.stack:0)+gCost([a1,a2,b1,b2],pr);if(!best||c<best.c)best={c,order:[a1,a2,b1,b2]}}
+    const rf=pr.rf||0,gap=Math.abs((e[a1]||0)-(e[a2]||0))+Math.abs((e[b1]||0)-(e[b2]||0)),g4=pr.g4?pr.g4[q.slice().sort().join()]||0:0;   /* v26.1 (2) */
+    const c=d*w.bal+rp*w.rp*(1+3*rf)+ro*w.ro*(1+rf)+g4*(4+12*rf)+(lrnPair(a1,a2)+lrnPair(b1,b2))*5-lrnMix()*gap*2+(stacked(a1,a2,b1,b2)?w.stack:0)+gCost([a1,a2,b1,b2],pr);if(!best||c<best.c)best={c,order:[a1,a2,b1,b2]}}
   return{cost:spread*w.spr+best.c,order:best.order}}
 const rnd=n=>Math.floor(Math.random()*n);
 function mix(ids,g){if(!ids.length)return[];const e=effMap(g),pr=pairMaps(g),gc=q=>groupCost(q,e,pr).cost;
@@ -167,6 +169,11 @@ function benchOn(g,id,t){if(!running(g)||!eligible(g.d,id))return;if(g.since[id]
 function benchOff(g,id,t){if(g.since[id]!=null){g.btot[id]=(g.btot[id]||0)+Math.max(0,t-g.since[id])/1000;delete g.since[id]}}
 function benchSec(g,id,t){if(g.man&&!running(g)&&g.st&&g.en&&!Object.keys(g.btot).length){const pl2=g.hist.filter(h=>h.ids.includes(id)).reduce((a,h)=>a+h.s,0);return Math.max(0,playMs(g)/1000-pl2)}
   return(g.btot[id]||0)+(running(g)&&g.since[id]!=null?((t||Date.now())-g.since[id])/1000:0)}
+/* v26.1 (4): a game entered / edited by hand with times (back-dated) counts as played time: bench clock (idle, rest balancing,
+   waiting-25+, Update reasons, notes, summary) restarts at that game's end; time sitting before it stays as bench time */
+function benchPlayed(g,h,t){if(!g||!h||h.u||!h.at||!running(g))return;t=t||Date.now();const s0=h.at-(h.s||0)*1000,e=Math.min(h.at,t),oc=onCourt(g);
+  (h.ids||[]).forEach(id=>{if(!id||oc.has(id))return;const sc=g.since[id];if(sc!=null&&sc<e){if(sc<s0)g.btot[id]=(g.btot[id]||0)+(s0-sc)/1000;g.since[id]=e;g.strk[id]=1}
+    else if(sc==null&&eligible(g.d,id))g.since[id]=e})}
 const tn=(h,k)=>{const n=h.ids.slice(k*2,k*2+2).map(nameOf);return n.every(x=>x!=='?')?n.join(' & '):((k?h.b:h.a)||[]).join(' & ')};
 const hlab=h=>(h.n?'Game '+h.n:h.m?'Manual':'#'+(h.r||'–'))+(h.s!=null&&h.at&&!h.u?' · '+hm(h.at-h.s*1000):'');
 
@@ -208,7 +215,7 @@ const RULES={bal:'Keep the two teams level (admin re-balanced teams)',grp:'Keep 
   nostack:"Don't stack two Int+ partners vs weaker opponents",wait:'Longest-waiting players go first'};
 function feats(q,g){const pr=pairMaps(g),L=q.map(lvOf);return{d:Math.abs(L[0]+L[1]-L[2]-L[3]),s:Math.max(...L)-Math.min(...L),
   rp:(pr.p[k2(q[0],q[1])]||0)+(pr.p[k2(q[2],q[3])]||0),st:stacked(q[0],q[1],q[2],q[3])?1:0}}
-function recordOverride(g,x){const a=x.a,m=x.q;if(!a||!a.every(Boolean)||!m.every(Boolean)||a.join()===m.join())return;
+function recordOverride(g,x){const a=x.a,m=x.q;if(!a||!a.every(Boolean)||!m.every(Boolean)||a.join()===m.join())return;lrnEdit(g,a,m);
   const fa=feats(a,g),fm=feats(m,g),ks=[],t=Date.now();
   if(fm.d<fa.d)ks.push('bal');if(fm.s<fa.s)ks.push('grp');if(fm.rp<fa.rp)ks.push('fresh');if(fm.st<fa.st)ks.push('nostack');
   const w=id=>g.since[id]!=null?t-g.since[id]:0,ins=m.filter(x=>!a.includes(x)),out=a.filter(x=>!m.includes(x));

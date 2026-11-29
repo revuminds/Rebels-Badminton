@@ -163,6 +163,7 @@ const act={
  entdel:()=>{if(!confirm('Delete this entry?'))return;S.ent=S.ent.filter(o=>o.id!==ui.ent.id);ui.ent=null;save();render()},entsave:()=>entSave(),
  /* settings */
  stab:x=>{ui.setTab=x;if(x==='rules'){render();(S.rules||[]).forEach(r=>delete r.nw);S.newRules=0;save();return}render()},
+ lrnall:()=>{if(!confirm('Reset everything Rebel learned from your grouping?\n\nPair habits, level-mix style and learned playing levels are cleared. Your level labels stay.'))return;lrnReset();audit('Rebel learning reset (all)');save();render();toast('Learning reset')},
  ruletog:x=>{const r=S.rules[+x];r.on=!r.on;Object.values(S.games).forEach(g=>{if(!g.st)g.psig=''});save();render()},
  ruledel:x=>{if(!confirm('Delete this learned rule?'))return;const r=S.rules.splice(+x,1)[0];S.ovr=(S.ovr||[]).filter(o=>!o.k.includes(r.k));save();render()},
  dpts:x=>{S.def.pts=+x;applyDef('pts');if(+x===30){S.def.deuce=false;applyDef('deuce')}save();render()},dlearn:()=>{S.def.learn=!learnOn();Object.values(S.games).forEach(g=>{if(!g.st)g.psig=''});save();render()},ddeuce:()=>{S.def.deuce=!S.def.deuce;applyDef('deuce');save();render()},
@@ -220,10 +221,11 @@ document.addEventListener('change',e=>RUN(()=>CHG(e)));function CHG(e){const el=
   else if(c==='slot'){if(!el.value)return;const g=CG(),x=el.dataset.x,k=+el.dataset.y,v=el.value,fx=String(x)[0]==='f'?(g.fp||[]).find(o=>o.n==String(x).slice(2)):null;
     const nq=(fx?fx.q:qref(g,x)).slice();nq[k]=v;const ck=checkGame(g,nq,fx?{r:fx.r,x:fx}:{}),hard=ck.e.filter(m=>!/^Fill all 4/.test(m));
     if(hard.length){toast(hard[0]);return render()}if(ck.fmt&&!fmtGate(nq,fx?'game '+fx.n:'plan'))return render();
-    qref(g,x)[k]=v;
+    qref(g,x)[k]=v;if(fx&&fx.a&&fx.q.every(Boolean)&&!(fx.ovr||[]).includes(v)&&lrnEdit(g,fx.a,fx.q))fx.a=fx.q.slice();   /* v26.1: learn from plan edits */
     if(String(x)[0]==='0')g.nman[+String(x).split('.')[1]]=1;save();render()}
   else if(c==='cfslot'){const g=CG(),x=cfGame(g);if(!x)return;const k=+el.dataset.y,v=el.value||null;x.q=x.q.map((id,j)=>j===k?v:id===v?null:id);x.m=1;
     if(x.q.every(Boolean)&&x.a)recordOverride(g,x);save();render()}
+  else if(c==='lrnp'){const id=el.value;if(!id)return;if(!confirm('Reset what Rebel learned about '+nameOf(id)+'?'))return;lrnReset(id);audit('Rebel learning reset: '+nameOf(id));save();render();toast('Reset for '+nameOf(id))}
   else if(c==='fsel'){ui.ks.s=el.value;ui.saved='';render()}
   else if(c==='ksmo'){ui.ks.mo=el.value;render()}else if(c==='ksy'){ui.ks.y=el.value;render()}else if(c==='ksa'){ui.ks.a=el.value;render()}else if(c==='ksb'){ui.ks.b=el.value;render()}
   else if(c==='rpv'){ui.rp.v=el.value;render()}

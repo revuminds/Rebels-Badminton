@@ -8,7 +8,7 @@
 const DAY = 864e5, KEEP_DAYS = 90, LOCK_MS = 15 * 60e3, MAX_TRIES = 5, ITER = 100000, DEF_PW = '12345';
 const ACCOUNTS = { admin: 'admin', organizer: 'organizer', games: 'games' };
 const FIN_KEYS = ['fin', 'ent', 'pin'];                       /* never sent to / accepted from the game manager */
-const GM_KEYS = ['players', 'days', 'games', 'locs', 'nid', 'dum', 'delD', 'ovr', 'series', 'savedAt', 'v'];   /* what the game manager may change */
+const GM_KEYS = ['players', 'days', 'games', 'locs', 'nid', 'dum', 'delD', 'ovr', 'lrn', 'series', 'savedAt', 'v'];   /* what the game manager may change */
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS', 'Access-Control-Max-Age': '86400' };
 const J = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS, ...h } });
 const dubaiDay = (t = Date.now()) => new Date(t + 4 * 3600e3).toISOString().slice(0, 10);
@@ -42,6 +42,8 @@ async function schema(env) {
     /* v19: names picked on the live page – one phone per name per session (off=1 = freed / reset); th = SHA-256 of the phone's claim token */
     db.prepare('CREATE TABLE IF NOT EXISTS claims(id INTEGER PRIMARY KEY AUTOINCREMENT, d TEXT NOT NULL, pid TEXT NOT NULL, th TEXT NOT NULL, nm TEXT, at INTEGER, ip TEXT, off INTEGER DEFAULT 0)'),
     db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS claims_on ON claims(d,pid) WHERE off=0'),
+    /* v26.1: past sessions on the live page – one small row per finished session, kept forever (never pruned) */
+    db.prepare('CREATE TABLE IF NOT EXISTS sess(d TEXT PRIMARY KEY, loc TEXT, np INTEGER, ng INTEGER, games TEXT, at INTEGER)'),
   ]);
   if (!(await db.prepare("SELECT u FROM acct WHERE u='admin'").first())) {
     const salt = rand(16);
@@ -92,6 +94,35 @@ const TYN = { MD: "Men's doubles", WD: "Women's doubles", XD: 'Mixed doubles' };
 
 /* ---------- H4 live session: only during the session window; names, courts, scores, schedule – nothing else ---------- */
 const tms = (d, hhmm) => Date.parse(d + 'T' + (/^\d\d:\d\d$/.test(hhmm || '') ? hhmm : '20:00') + ':00+04:00');
+/* v26.1 (5): past sessions = finished sessions (End session / manual past session) with games. Names + scores only (hidden players = Guest).
+   Written on every upload (so edits to a finished session update it) and backfilled from the synced data when the table is empty. */
+function sessRows(S) {
+  S = S || {}; const P = {}; (S.players || []).forEach(p => P[p.id] = p);
+  const nm = id => !id ? '' : P[id] && !P[id].hidePub ? String(P[id].name || '') : 'Guest', days = S.days || {}, games = S.games || {};
+  return Object.keys(games).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && games[d] && +games[d].en && Array.isArray(games[d].hist) && games[d].hist.length && !(days[d] && days[d].x)).map(d => {
+    const g = games[d], D = days[d] || {}, ids = new Set();
+    const L = g.hist.slice().sort((a, b) => (a.at || 0) - (b.at || 0)).map((h, i) => {
+      const q = Array.isArray(h.ids) ? h.ids : null; (q || []).forEach(id => id && ids.add(id));
+      const t = k => q ? q.slice(k * 2, k * 2 + 2).map(nm) : ((k ? h.b : h.a) || []).map(String);
+      return { n: i + 1, a: t(0), b: t(1), sa: +h.sa || 0, sb: +h.sb || 0 };
+    });
+    return { d, loc: String(D.loc || ''), np: ids.size, ng: L.length, games: JSON.stringify(L) };
+  });
+}
+async function sessSave(env, S) {
+  try {
+    const R = sessRows(S); if (!R.length) return 0;
+    const old = new Map(((await env.DB.prepare('SELECT d,loc,np,games FROM sess').all()).results || []).map(r => [r.d, r.loc + '|' + r.np + '|' + r.games]));
+    const ch = R.filter(r => old.get(r.d) !== r.loc + '|' + r.np + '|' + r.games), now = Date.now();
+    for (let i = 0; i < ch.length; i += 50) await env.DB.batch(ch.slice(i, i + 50).map(r => env.DB.prepare('INSERT INTO sess(d,loc,np,ng,games,at) VALUES(?,?,?,?,?,?) ON CONFLICT(d) DO UPDATE SET loc=excluded.loc,np=excluded.np,ng=excluded.ng,games=excluded.games,at=excluded.at').bind(r.d, r.loc, r.np, r.ng, r.games, now)));
+    return ch.length;
+  } catch (e) { console.warn('sess', e); return 0; }
+}
+async function sessList(env) {
+  let n = await env.DB.prepare('SELECT COUNT(*) c FROM sess').first();
+  if (!n || !n.c) { const d = await getDoc(env); let S = {}; try { S = JSON.parse(d ? d.data : '{}'); } catch (e) {} await sessSave(env, S); }
+  return (await env.DB.prepare('SELECT d,loc,np,ng FROM sess ORDER BY d DESC').all()).results || [];
+}
 function liveData(S, now = Date.now(), subs = [], mePid = null) {
   S = S || {};
   const P = {}; (S.players || []).forEach(p => P[p.id] = p);
@@ -225,6 +256,9 @@ h2{font-size:12px;letter-spacing:.16em;color:var(--mu);margin:20px 2px 8px;font-
 .ut{display:flex;flex-direction:column;gap:6px;background:var(--bg);border-radius:14px;padding:10px}
 .ut .vs{color:var(--y);font-weight:800;font-size:13px;letter-spacing:.1em;padding-left:4px}
 .card{background:var(--pn);border-radius:14px;padding:10px 12px}
+.hy{margin-bottom:8px;padding:6px 10px}.hyb,.hrw{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;cursor:pointer;padding:10px 4px;font:inherit;color:var(--tx)}
+.hyb{justify-content:space-between;font-weight:700;font-size:17px}.hrw{border-top:1px solid var(--line);flex-wrap:wrap}.hrw.on{color:var(--y)}.hdt{font-weight:600;min-width:7.5em}.hlc{flex:1}
+.hgl{padding:4px 2px 10px}.hg{display:grid;grid-template-columns:2em 1fr auto 1fr;gap:8px;align-items:center;padding:5px 0;border-top:1px dashed var(--line);font-size:14px}.hg b{white-space:nowrap}.hg .w{color:var(--win);font-weight:600}
 .rl{padding:9px 2px;border-top:1px solid var(--line)}.rl:first-child{border-top:0}
 .ln{display:block;white-space:nowrap;overflow:hidden;font-size:16px}
 .w{color:var(--win);font-weight:800}
@@ -335,19 +369,28 @@ function pcard(i){const s=L&&L.stats[i];const m=document.getElementById('pc');if
   '<div class="bdg">'+(a.since?'<span>🏸 Rebel since '+e(mlab(a.since))+' · '+(a.s||0)+' sessions</span>':'')+(a.row>=2?'<span>🔥 '+a.row+' '+(a.sun?'Sundays':'sessions')+' in a row</span>':'')+'</div>'+
   '<div class="quip">'+e(quip(s))+'</div></div>'}
 function draw(){const v=document.getElementById('v'),sub=document.getElementById('sub');if(!L)return;drawMe();
- if(!L.live){sub.textContent='';v.innerHTML='<div class="card" style="margin-top:18px"><b>No live session</b>'+(L.next?' · next: '+e(dl(L.next.date))+' '+e(L.next.time)+' · '+e(L.next.loc):'')+'</div>';return}
+ if(!L.live){sub.textContent='';v.innerHTML='<div class="card" style="margin-top:18px"><b>No live session</b>'+(L.next?' · next: '+e(dl(L.next.date))+' '+e(L.next.time)+' · '+e(L.next.loc):'')+'</div>'+histH();return}
  sub.innerHTML=e(dl(L.date))+' · '+e(L.time)+' · '+e(L.loc)+' · '+(L.ended?'<span class="live" style="color:var(--mu)">■ ENDED</span>':L.started?'<span class="live on"><i class="dot"></i>LIVE</span>':'<span class="live" style="color:var(--amb)">● STARTING SOON</span>');
  if(L.ended){let h='<div class="card endb"><b>Session ended</b> · final results and schedule · read only</div>';
   if(L.results.length)h+='<h2>RESULTS · NEWEST FIRST</h2><div class="card">'+L.results.map(res).join('')+'</div>';
   if(L.sched.length)h+=schedH();
   if(L.stats.length)h+=statsH();
-  v.innerHTML=h;fit();return}
+  v.innerHTML=h+histH();fit();return}
  let h='<h2>ON COURT NOW</h2>'+(L.now.length?'<div class="cg" style="--c:'+cols(L.now.length)+'">'+L.now.map(onCourt).join('')+'</div>':'<div class="card mu">No game on court right now.</div>');
  if(L.next.length)h+='<h2>UP NEXT</h2><div class="cg" style="--c:'+cols(Math.min(L.next.length,Math.max(L.courts.length,1)))+'">'+L.next.map(upNext).join('')+'</div>';
  if(L.sched.length)h+=schedH();
- if(L.results.length)h+='<h2>RESULTS · NEWEST FIRST</h2><div class="card">'+L.results.map(res).join('')+'</div>';
+ if(L.results.length)h+='<h2>TODAY’S SUMMARY · RESULTS, NEWEST FIRST</h2><div class="card">'+L.results.map(res).join('')+'</div>';
  if(L.stats.length)h+=statsH();
- v.innerHTML=h;fit();hh();turnCheck()}
+ v.innerHTML=h+histH();fit();hh();turnCheck()}
+/* v26.1 (5): past sessions, kept forever – grouped by year (newest first, collapsible); tap a day = its games (names + scores). View only, no name picking. */
+let H=null,HO={},HS='',HG={};
+function histH(){if(!H||!H.length)return '';const Y={};H.forEach(r=>{const y=String(r.d).slice(0,4);(Y[y]=Y[y]||[]).push(r)});const ys=Object.keys(Y).sort().reverse();
+ return '<h2>PAST SESSIONS</h2>'+ys.map((y,i)=>{const op=HO[y]!=null?HO[y]:i===0;return '<div class="card hy"><button class="hyb" data-a="hy" data-y="'+y+'"><span>'+y+' <span class="mu">· '+Y[y].length+' session'+(Y[y].length===1?'':'s')+'</span></span><b>'+(op?'▾':'▸')+'</b></button>'+
+  (op?Y[y].map(r=>'<button class="hrw'+(HS===r.d?' on':'')+'" data-a="hd" data-d="'+e(r.d)+'"><span class="hdt">'+e(dl(r.d))+'</span><span class="mu hlc">'+e(r.loc)+'</span><span class="mu">'+r.np+' players · '+r.ng+' games</span></button>'+(HS===r.d?hdH(r.d):'')).join(''):'')+'</div>'}).join('')}
+function hdH(d){const x=HG[d];if(!x)return '<div class="hgl mu">Loading…</div>';if(x.err)return '<div class="hgl mu">Could not load – try again</div>';
+ return '<div class="hgl">'+x.games.map(g=>{const aw=g.sa>g.sb,bw=g.sb>g.sa;return '<div class="hg"><span class="mu">'+g.n+'</span><span class="'+(aw?'w':'')+'">'+T(g.a)+'</span><b>'+g.sa+' – '+g.sb+'</b><span class="'+(bw?'w':'')+'">'+T(g.b)+'</span></div>'}).join('')+'</div>'}
+async function hload(){try{const r=await fetch('/api/live/history',{cache:'no-store'});if(r.ok){H=(await r.json()).list||[];draw()}}catch(x){}}
+async function hday(d){if(HG[d]&&!HG[d].err)return;HG[d]=null;try{const r=await fetch('/api/live/history/'+d,{cache:'no-store'});HG[d]=r.ok?await r.json():{err:1}}catch(x){HG[d]={err:1}}if(HS===d)draw()}
 /* v21: one court never taller than one screen – the court gets the height left under the header */
 let VW=innerWidth,VH=innerHeight;document.documentElement.style.setProperty('--vh',VH+'px');
 function hh(){const c=document.querySelector('.vct');if(!c)return;const top=document.querySelector('.cg').getBoundingClientRect().top+scrollY,x=c.parentNode.offsetHeight-c.offsetHeight;document.documentElement.style.setProperty('--hh',Math.round(Math.min(top,VH*.45)+x+6)+'px')}
@@ -383,6 +426,8 @@ async function pick(k){M.busy=1;M.err='';drawM();try{const x=await post('/api/li
   if(x.s===200){meSave({d:x.j.d,m:'p',t:x.j.t,name:x.j.name});M=null;drawM();toast('Playing as '+x.j.name);load();return}M.err=x.j.error||'Not picked – try again';load()}catch(err){M.busy=0;M.err='No internet – try again'}drawM()}
 async function toGuest(){const t=ME&&ME.t;meSave({d:L.date,m:'g'});draw();if(t)try{await post('/api/live/release',{t})}catch(x){}load()}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b){if(ev.target.id==='m'&&M&&!M.c){M=null;drawM()}return}const a=b.dataset.a;
+ if(a==='hy'){const y=b.dataset.y,ys=[...new Set((H||[]).map(r=>String(r.d).slice(0,4)))].sort().reverse();const op=HO[y]!=null?HO[y]:ys[0]===y;HO[y]=!op;return draw()}
+ if(a==='hd'){const d=b.dataset.d;HS=HS===d?'':d;draw();if(HS)hday(d);return}
  if(a==='toguest')return toGuest();if(a==='choose'){M={c:1,step:2,err:''};return drawM()}
  if(a==='pcard')return pcard(+b.dataset.i);if(a==='pcx'){if(ev.target.closest('.pcb')&&!ev.target.closest('.pcx'))return;return pcard(-1)}
  if(a==='arm')return arm(b.dataset.s);if(a==='wake')return wakeT();if(a==='turnok')return turnOk();
@@ -438,7 +483,7 @@ function turnCheck(){if(!L||!L.live||L.ended||!PL())return;if(TU.d!==L.date){TU=
  const n=(L.next||[]).find(x=>x.me&&x.nx&&x.court);if(n){const k='n|'+n.court+'|'+sig(n);if(!TU.seen.includes(k)){TU.seen.push(k);tuSave();toast('⏭ You’re up next on '+n.court);try{navigator.vibrate&&navigator.vibrate(200)}catch(x){}}}}
 function turnOk(){const t=document.getElementById('turn');t.className='';t.innerHTML=''}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){load();wakeOn()}});
-load();setInterval(load,10000);
+load();setInterval(load,10000);hload();setInterval(hload,300000);
 setInterval(()=>{const now=Date.now()-off;document.querySelectorAll('[data-t]').forEach(el=>{const s=+el.dataset.t;if(s)el.textContent=t2((now-s)/1000)})},1000);
 /* v22: ignore height-only resizes (mobile address bar showing/hiding while scrolling) – only a width change / rotation re-measures */
 function reVH(){if(innerWidth===VW)return;VW=innerWidth;VH=innerHeight;document.documentElement.style.setProperty('--vh',VH+'px');fit();hh()}
@@ -540,6 +585,8 @@ async function liveScore(req, env) {
 async function api(req, env, ctx, url) {
   const path = url.pathname, m = req.method;
   if (path === '/api/live' && m === 'GET') return J((await livePublic(env, req.headers.get('X-Claim'))).L);
+  if (path === '/api/live/history' && m === 'GET') return J({ list: await sessList(env) });
+  { const hm = path.match(/^\/api\/live\/history\/(\d{4}-\d{2}-\d{2})$/); if (hm && m === 'GET') { const r = await env.DB.prepare('SELECT d,loc,np,ng,games FROM sess WHERE d=?').bind(hm[1]).first(); if (!r) return J({ error: 'not found' }, 404); let g = []; try { g = JSON.parse(r.games); } catch (e) {} return J({ d: r.d, loc: r.loc, np: r.np, ng: r.ng, games: g }); } }
   if (path === '/api/live/score' && m === 'POST') return liveScore(req, env);
   if (path === '/api/live/claim' && m === 'POST') return liveClaim(req, env);
   if (path === '/api/live/release' && m === 'POST') {          /* "Change to guest" frees the phone's name */
@@ -615,6 +662,7 @@ async function api(req, env, ctx, url) {
       .bind(...(cur ? [rev + 1, txt, now, me.u, rev] : [1, txt, now, me.u])).run();
     if (cur && !r.meta.changes) return J({ error: 'behind', rev: (await getDoc(env)).rev }, 409);
     ctx.waitUntil(snapToday(env, { rev: rev + 1, data: txt }));
+    ctx.waitUntil((async () => { let S2 = null; try { S2 = JSON.parse(txt); } catch (e) {} if (S2) await sessSave(env, S2); })());
     return J({ rev: rev + 1 });
   }
   mm = path.match(/^\/api\/photo\/([\w-]{1,40})$/);

@@ -40,7 +40,7 @@ def sprites():
         meta = json.loads((d / "anim.json").read_text()) if (d / "anim.json").exists() else {}
         a = {"f": ["data:image/" + f.suffix[1:] + ";base64," + b64(f) for f in fr], "n": len(fr),
              "fps": meta.get("fps", FPS.get(d.name, 1)), "loop": meta.get("loop", d.name in ("walk", "run"))}
-        for k in ("eyes", "lid", "lash"):
+        for k in ("eyes", "lid", "lash", "seat"):
             if k in meta: a[k] = meta[k]
         out["anims"][d.name] = a; out["cell"] = [w, h]
         if "base" in meta: out["base"] = meta["base"]

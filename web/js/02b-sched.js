@@ -11,9 +11,8 @@ const isStrong=id=>lvOf(id)>=STRONG();
 const fmtOK=q=>{const f=q.filter(id=>id&&isF(id)).length;return f!==3};   /* v26: only 3W+1M needs the override */
 /* rating = level + win-rate from every saved game (shrunk toward 50 %, ±0.75 max) – wins feed team balance */
 let RTc=null,RTk='';
-function ratings(){const k=S.savedAt+'|'+S.players.length;if(RTc&&RTk===k)return RTc;const w={},n={};
-  Object.values(S.games).forEach(g=>(g.hist||[]).forEach(h=>{if(!h.ids||h.sa===h.sb)return;const aw=h.sa>h.sb;h.ids.forEach((id,i)=>{n[id]=(n[id]||0)+1;if((i<2)===aw)w[id]=(w[id]||0)+1})}));
-  const r={};S.players.forEach(p=>{r[p.id]=p.lv+(((w[p.id]||0)+2)/((n[p.id]||0)+4)-.5)*1.5});RTc=r;RTk=k;return r}
+/* v26.1: rating = hidden playing level (label + wins & score margin + learned from Raj's swaps, see 02d-learn) */
+function ratings(){const k=S.savedAt+'|'+S.players.length;if(RTc&&RTk===k)return RTc;const r={};S.players.forEach(p=>{r[p.id]=plv(p.id)});RTc=r;RTk=k;return r}
 /* women policy: ≥4 women → each woman gets WD and XD. Men outnumber women → minimal WD (4 women → 1 game, 5–8 → 2 …), rest XD */
 function wPolicy(ids){const W=ids.filter(isF).length,M=ids.length-W;return{W,M,wd:W>=4,few:W>=1&&W<=3,quota:W>=4&&M>W?Math.ceil(W/4):0}}
 const XDMAX=2;   /* v26: 1–3 women → at most this many XD each, then 1W+3M */
@@ -23,7 +22,9 @@ function gcost2(q,st,h){const nf=q.filter(isF).length;if(nf===3)return{c:1e6,o:q
   for(const s of [[0,1,2,3],[0,2,1,3],[0,3,1,2]]){const o=s.map(k=>q[k]);if(nf===2&&isF(o[0])===isF(o[1]))continue;
     const R=st.rt,d=Math.abs(R[o[0]]+R[o[1]]-R[o[2]]-R[o[3]]),pa=st.pp[k2(o[0],o[1])]||0,pb=st.pp[k2(o[2],o[3])]||0;
     const op=[[0,2],[0,3],[1,2],[1,3]].reduce((a,[x,y])=>a+(st.po[k2(o[x],o[y])]||0),0);
-    let c=d*40+(pa+pb)*45+(pa*pa+pb*pb)*25+op*6;
+    /* v26.1 (2a): repeat avoidance scaled by players per game (st.rf 0…1) · same 4 again · learned pair habits · learned level-mix style */
+    const pg=st.power&&q.every(isStrong),rf=pg?0:st.rf||0,g4=st.g4&&!pg?st.g4[q.slice().sort().join()]||0:0,gap=Math.abs(R[o[0]]-R[o[1]])+Math.abs(R[o[2]]-R[o[3]]);
+    let c=d*40+(pa+pb)*(45+120*rf)+(pa*pa+pb*pb)*25*(1+2*rf)+op*(6+6*rf)+g4*(80+250*rf)+(lrnPair(o[0],o[1])+lrnPair(o[2],o[3]))*60-lrnMix()*gap*25;
     const sA=+isStrong(o[0])+ +isStrong(o[1]),sB=+isStrong(o[2])+ +isStrong(o[3]);
     if(sA+sB===4&&st.power){const ow=o.filter(id=>st.owes(id,h)).length;c+=ow?-120*ow:45}
     else{if(sA===2)c+=60;if(sB===2)c+=60}                     /* mentor games: strong partners a weaker player */
@@ -57,14 +58,15 @@ function powerSet(part){const sm=part.filter(id=>isStrong(id)&&!isF(id)),sw=part
   if(sm.length>=4||(sm.length>=2&&sw.length>=2))sm.forEach(id=>ok.add(id));if(sw.length>=4||(sw.length>=2&&sm.length>=2))sw.forEach(id=>ok.add(id));return ok}
 function planCtx(g,ids){const d=g.d,Wall=ids.filter(isF).length,part=ids.filter(id=>!isDum(d,id)),R=Math.max(1,...fullPer(d)),H=Math.max(1,Math.round(R*FULL_MIN/60)),pwOK=PWR()>0?powerSet(part):new Set();
   const el=running(g)&&g.st?Math.max(0,(Date.now()-g.st)/60e3):0,fiR=Math.max(0,Math.ceil((30-el)/(FULL_MIN*.85)-1e-9));
-  return{rt:ratings(),pol:wPolicy(part),Wall,part,dum:new Set(ids.filter(id=>isDum(d,id))),pwOK,power:pwOK.size>=4,H,R,fiR}}
+  return{rt:ratings(),rf:lrnRF(part.length,TGTS()),pol:wPolicy(part),Wall,part,dum:new Set(ids.filter(id=>isDum(d,id))),pwOK,power:pwOK.size>=4,H,R,fiR}}
 /* best legal 4 from an ordered list, counting how many of `want` it contains */
 function pick4(L,want){const M=L.filter(id=>!isF(id)),W=L.filter(isF),c=[];if(M.length>=4)c.push(M.slice(0,4));if(W.length>=2&&M.length>=2)c.push(W.slice(0,2).concat(M.slice(0,2)));if(W.length>=4)c.push(W.slice(0,4));
   let b=null;c.forEach(q=>{const k=q.filter(id=>want.has(id)).length;if(!b||k>b.k)b={k,q}});return b&&b.k?b.q:null}
 const hourOf=(r,H)=>Math.min(H-1,Math.floor(r*FULL_MIN/60));
 function schedOnce(g,ids,slots,keep,P0,att,pre){const c={},last={},strk={},pp={},po={},wd={},xd={},pw={},out=[];let em=0,b2=0,b3=0,gsum=0;
-  const st={rt:P0.rt,pp,po,wd,xd,pol:P0.pol,wdTot:0,power:P0.power,owes:(id,h)=>P0.power&&P0.pwOK.has(id)&&(pw[id+'|'+h]||0)<PWR()};
+  const g4={},st={rt:P0.rt,rf:P0.rf||0,g4,pp,po,wd,xd,pol:P0.pol,wdTot:0,power:P0.power,owes:(id,h)=>P0.power&&P0.pwOK.has(id)&&(pw[id+'|'+h]||0)<PWR()};
   const pairs=q=>{pp[k2(q[0],q[1])]=(pp[k2(q[0],q[1])]||0)+1;pp[k2(q[2],q[3])]=(pp[k2(q[2],q[3])]||0)+1;[[0,2],[0,3],[1,2],[1,3]].forEach(([x,y])=>po[k2(q[x],q[y])]=(po[k2(q[x],q[y])]||0)+1);
+    {const k4=q.slice().sort().join();g4[k4]=(g4[k4]||0)+1}
     const nf=q.filter(isF).length;if(nf===4){q.forEach(w=>wd[w]=(wd[w]||0)+1);st.wdTot++}else if(nf===2)q.filter(isF).forEach(w=>xd[w]=(xd[w]||0)+1)};
   g.hist.forEach(h=>{if((pre||!h.n)&&h.ids&&h.ids.every(Boolean)){h.ids.forEach(id=>c[id]=(c[id]||0)+1);pairs(h.ids)}});
   const play=(q,r)=>{const full=q.every(Boolean);q.forEach(id=>{if(!id)return;c[id]=(c[id]||0)+1;if(last[id]===r)return;strk[id]=last[id]===r-1?(strk[id]||0)+1:1;last[id]=r;

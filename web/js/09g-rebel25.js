@@ -99,61 +99,54 @@ setInterval(()=>{const e=document.querySelector('.stmid');if(e){const v=clk12();
 
 /* ======================= (6) the Rebel character ======================= */
 const SPR=window.RB_SPR||{anims:{}};
-const RC={ph:'off',x:-999,tx:0,a:'idle',f:0,ft:0,t0:0,hold:0,mode:'',bub:'',blinkAt:0,blink:-1,waveAt:0,wave:0,raf:0,lt:0,el:null,next:''};
+/* v26.1 (3): Rebel is always on screen, SITTING on the footer line (no walk-in). Idle: sitting, blink, breathing (CSS), looking at you.
+   New message: stands up → short bubble → sits down. Urgent (Update blinking / urgent check): stands + waves until handled.
+   Tap → the message (Update / Decline) when he has one, else Rebel's notes (💬). Light: a 1 s state check + tiny blink timers, CSS breathing only. */
+const RC={ph:'off',a:'',f:0,mode:'',bub:'',blink:-1,bto:0,key:'',until:0,wv:0,el:null,beat:0};
 const rbA=n=>SPR.anims[n]||SPR.anims.idle||null;
 const rbHasSpr=()=>!!rbA('idle');
+const rbRM=()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}};
 function rbDims(){const c=SPR.cell||[300,360],k=rbSize()/(c[1]*0.9);return{k,w:c[0]*k,h:c[1]*k,base:(SPR.base||352)*k}}
-function rbEl(){let el=$('#rebel');if(!el)return null;if(!RC.el||!el.firstChild){el.innerHTML='<div class="rbwrap" data-a="rbtap"><div class="rbspr"></div><svg class="rbeyes" viewBox="0 0 '+((SPR.cell||[300])[0])+' '+((SPR.cell||[0,360])[1])+'" aria-hidden="true"></svg></div><div class="rbbub" data-a="rbtap"></div>';RC.el=el}return el}
+function rbEl(){let el=$('#rebel');if(!el)return null;if(!RC.el||!el.firstChild){el.innerHTML='<div class="rbwrap"><div class="rbspr"></div><svg class="rbeyes" viewBox="0 0 '+((SPR.cell||[300])[0])+' '+((SPR.cell||[0,360])[1])+'" aria-hidden="true"></svg><div class="rbhit" data-a="rbtap" role="button" aria-label="Rebel – tap for Rebel’s notes"></div></div><div class="rbbub" data-a="rbtap"></div>';RC.el=el}return el}
 function rbFrame(name,f){const el=rbEl(),A=rbA(name);if(!el||!A)return;const s=el.querySelector('.rbspr');f=Math.max(0,Math.min(A.n-1,f|0));
-  const u=name+f;if(s.dataset.u!==u){s.style.backgroundImage='url('+A.f[f]+')';s.style.backgroundSize='100% 100%';s.dataset.u=u}RC.a=name;RC.f=f;rbEyes()}
-/* preload every frame once so the walk never flickers */
+  const u=name+f;if(s.dataset.u!==u){s.style.backgroundImage='url('+A.f[f]+')';s.style.backgroundSize='100% 100%';s.dataset.u=u}const ch=RC.a!==name;RC.a=name;RC.f=f;if(ch)rbPlace();rbEyes()}
 (()=>{try{Object.values(SPR.anims).forEach(A=>(A.f||[]).forEach(u=>{const i=new Image();i.src=u}))}catch(e){}})();
-/* blink drawn in code over the idle frame (eyes from idle/anim.json) */
-function rbEyes(){const el=RC.el;if(!el)return;const sv=el.querySelector('.rbeyes'),A=rbA('idle'),E=(A&&A.eyes)||[];if(!sv)return;
-  const lvl=RC.a==='idle'&&RC.blink>=0?[0.55,1,1,0.55][RC.blink]||0:0;if(!lvl||!E.length){if(sv.innerHTML)sv.innerHTML='';return}
+/* blink drawn in code over the sitting / standing frame (eyes from that folder's anim.json) */
+function rbEyes(){const el=RC.el;if(!el)return;const sv=el.querySelector('.rbeyes'),A=rbA(RC.a),E=(A&&A.eyes)||[];if(!sv)return;
+  const lvl=(RC.a==='idle'||RC.a==='sit')&&RC.blink>=0?[0.55,1,1,0.55][RC.blink]||0:0;if(!lvl||!E.length){if(sv.innerHTML)sv.innerHTML='';return}
   const lid=A.lid||'#E3A882',lash=A.lash||'#5A2E1C';
   sv.innerHTML=E.map((e,i)=>{const [x,y,rx,ry]=e,h=2*ry*lvl,top=y-ry;return '<clipPath id="rbe'+i+'"><ellipse cx="'+x+'" cy="'+y+'" rx="'+(rx+.6)+'" ry="'+(ry+.6)+'"/></clipPath><rect x="'+(x-rx-1)+'" y="'+(top-1)+'" width="'+(2*rx+2)+'" height="'+(h+1)+'" fill="'+lid+'" clip-path="url(#rbe'+i+')"/>'+
     '<path d="M'+(x-rx)+' '+(top+h)+' Q'+x+' '+(top+h+(lvl>=1?3:1.5))+' '+(x+rx)+' '+(top+h)+'" stroke="'+lash+'" stroke-width="1.8" fill="none" stroke-linecap="round"/>'}).join('')}
-function rbPlace(){const el=rbEl();if(!el)return;const D=rbDims(),f=$('#foot'),ft=f&&!f.hidden?f.getBoundingClientRect().top:innerHeight;
-  el.style.width=D.w+'px';el.style.height=D.h+'px';el.style.bottom=(innerHeight-ft-(D.h-D.base)+1)+'px';
-  const w=el.querySelector('.rbwrap');w.style.width=D.w+'px';w.style.height=D.h+'px';el.style.transform='translateX('+RC.x+'px)';RC.tx=Math.max(8,innerWidth-D.w-22)}
+/* seat (sitting) or feet (standing) exactly on the footer's top line, right side next to 💬 */
+function rbPlace(){const el=rbEl();if(!el)return;const D=rbDims(),A=rbA(RC.a||'sit'),seat=((A&&A.seat)||SPR.base||352)*D.k,f=$('#foot'),ln=f&&!f.hidden?f.getBoundingClientRect().top:innerHeight;
+  el.style.width=D.w+'px';el.style.height=D.h+'px';el.style.top=Math.round(ln-seat+1)+'px';el.style.bottom='auto';const lo=$('.fslo'),lr=lo&&lo.offsetParent?lo.getBoundingClientRect():null;el.style.left=Math.round(Math.max(8,lr?lr.left-D.w*.72:innerWidth-D.w-58))+'px';   /* just left of the footer text – legs never over a button */el.style.transform='none';
+  const w=el.querySelector('.rbwrap');w.style.width=D.w+'px';w.style.height=D.h+'px';w.style.transformOrigin='50% '+Math.round(seat)+'px';
+  const sa=rbA('sit');try{document.documentElement.style.setProperty('--rbh',Math.round(((sa&&sa.seat)||SPR.base||352)*D.k)+'px')}catch(e){}}
 function rbBubble(t){const el=rbEl();if(!el)return;const b=el.querySelector('.rbbub');if(t){b.textContent=t;b.classList.add('on')}else b.classList.remove('on');RC.bub=t||''}
-function rbWrapCls(){const w=RC.el&&RC.el.querySelector('.rbwrap');if(!w)return;w.classList.toggle('breathe',RC.ph==='idle'&&RC.mode!=='urgent');w.classList.toggle('bounce',RC.ph==='idle'&&RC.mode==='urgent'&&!ui.rbc)}
+function rbWrapCls(){const w=RC.el&&RC.el.querySelector('.rbwrap');if(!w)return;w.classList.toggle('breathe',RC.ph!=='off'&&RC.ph!=='urgent');w.classList.remove('bounce')}
 const rbWant=()=>{const m=RBM;return !!(m&&rbCanAct()&&!ui.lg&&(m.lvl==='talk'||m.lvl==='urgent'||m.lvl==='good'))};
-function rbEnter(){const el=rbEl();if(!el)return;el.hidden=false;RC.mode=RBM.lvl;RC.key=RBM.key;const D=rbDims();RC.x=-D.w-10;rbPlace();RC.ph='in';RC.t0=performance.now();RC.x0=RC.x;RC.a=rbA('run')&&RBM.lvl==='urgent'?'run':'walk';RC.ft=0;RC.f=0;rbBubble('');rbFrame(RC.a,0);rbLoop()}
-function rbLeave(kind){RC.ph='turnaway';RC.t0=performance.now();RC.exit=kind==='thanks'?'run':'walk';rbBubble('');rbLoop()}
-/* Update / Decline reactions: "Thanks Raj! 👍" (thumbs-up) → runs off · "Okay, noted" → walks off */
-function rbReact(kind){const el=$('#rebel');ui.rbc=0;chatRender();if(!el||el.hidden||RC.ph==='off'){RC.next='';return}
-  if(RC.ph==='in'&&RC.x<innerWidth/3){RC.ph='off';el.hidden=true;RC.wait=Date.now()+1500;return}/* still far away – just slip off */
-  RC.ph='react';RC.t0=performance.now();RC.hold=kind==='thanks'?1700:1300;RC.exit=kind==='thanks'?'run':'walk';rbFrame(kind==='thanks'&&rbA('thumbs')?'thumbs':'idle',0);rbBubble(kind==='thanks'?'Thanks Raj! 👍':kind==='same'?'All good – nothing to change':'Okay, noted');rbWrapCls();rbLoop()}
-/* frame loop: a ~30 fps timer (keeps going in WebViews that pause animation frames), only while Rebel is on screen */
-function rbLoop(){if(RC.raf)return;RC.lt=performance.now();const step=()=>{RC.raf=0;RC.beat=Date.now();const now=performance.now(),dt=Math.min(80,now-RC.lt);RC.lt=now;let go=false;try{go=rbStep(now,dt)}catch(e){console.warn('rebel',e);go=false}if(go)RC.raf=setTimeout(step,33)};RC.raf=setTimeout(step,16)}
-function rbStep(now,dt){const el=RC.el;if(!el||el.hidden)return false;const D=rbDims(),sp=(RC.a==='run'?3.6:1.6)*rbSize();
-  const adv=(name)=>{const A=rbA(name);if(!A)return;RC.ft+=dt;const per=1000/(A.fps||8);while(RC.ft>=per){RC.ft-=per;RC.f=A.loop===false?Math.min(A.n-1,RC.f+1):(RC.f+1)%A.n}rbFrame(name,RC.f)};
-  if(RC.ph==='in'){RC.x=Math.min(RC.tx,RC.x0+sp*(now-RC.t0)/1000);el.style.transform='translateX('+RC.x+'px)';adv(RC.a);
-    if(RC.x>=RC.tx){RC.ph='turn';RC.t0=now;RC.f=0;RC.ft=0}return true}
-  if(RC.ph==='turn'){const A=rbA('turn');const k=A?Math.floor((now-RC.t0)/(1000/(A.fps||8))):9;if(A&&k<A.n){rbFrame('turn',k);return true}
-    RC.ph='idle';RC.t0=now;RC.blinkAt=now+800+Math.random()*1500;RC.waveAt=now+(RC.mode==='urgent'?1200:6000+Math.random()*5000);
-    if(RC.mode==='good'&&rbA('cheer')){RC.wave=now+1700;rbFrame('cheer',0)}else rbFrame('idle',0);rbBubble(RC.mode==='urgent'?'Raj! Got a minute? 👋':RC.mode==='good'?'Good news, Raj!':'Raj, got a minute?');rbWrapCls();return true}
-  if(RC.ph==='idle'){/* breathing (CSS) · blink every 3–6 s · occasional wave (urgent: often) */
-    if(RC.wave&&now>=RC.wave){RC.wave=0;rbFrame('idle',0)}
-    if(!RC.wave&&now>=RC.waveAt&&!ui.rbc){const w=rbA('wave');if(w){rbFrame('wave',0);RC.wave=now+(RC.mode==='urgent'?900:1400)}RC.waveAt=now+(RC.mode==='urgent'?3200+Math.random()*1500:11000+Math.random()*8000)}
-    if(RC.a==='idle'){if(RC.blink>=0){const k=Math.floor((now-RC.bt)/45);if(k>3){RC.blink=-1;RC.blinkAt=now+3000+Math.random()*3000}else RC.blink=k;rbEyes()}
-      else if(now>=RC.blinkAt){RC.blink=0;RC.bt=now;rbEyes()}}
-    rbWrapCls();return true}
-  if(RC.ph==='react'){if(now-RC.t0<RC.hold)return true;rbBubble('');RC.ph='turnaway';RC.t0=now;return true}
-  if(RC.ph==='turnaway'){const A=rbA('turn');const k=A?Math.floor((now-RC.t0)/(1000/(A.fps||8))):9;rbWrapCls();if(A&&k<A.n){rbFrame('turn',A.n-1-k);return true}
-    RC.ph='out';RC.t0=now;RC.x0=RC.x;RC.a=RC.exit==='run'&&rbA('run')?'run':'walk';RC.f=0;RC.ft=0;return true}
-  if(RC.ph==='out'){RC.x=RC.x0+sp*(now-RC.t0)/1000;el.style.transform='translateX('+RC.x+'px)';adv(RC.a);if(RC.x>innerWidth+20){RC.ph='off';el.hidden=true;RC.key='';rbSync();return false}return true}
-  return false}
-/* keep the character in step with RBM (called every second) */
-function rbSync(){if(!rbHasSpr())return;const el=rbEl();if(!el)return;const want=rbWant();
-  /* watchdog: an animation phase whose frame loop stopped is restarted */
-  if(RC.ph!=='off'&&(!RC.raf||Date.now()-(RC.beat||0)>1500)){RC.raf=0;rbLoop()}
-  if(RC.ph==='off'){if(want){RC.yw=(RC.yw||0)+1;if(RC.wait&&Date.now()<RC.wait||RC.yw<2)return;RC.yw=0;rbEnter()}else RC.yw=0;return}
-  if(RC.ph==='idle'){if(!want){RC.nw=(RC.nw||0)+1;if(RC.nw<3)return;RC.nw=0;rbLeave('walk');ui.rbc=0;chatRender();return}RC.nw=0;if(RBM.key!==RC.key){RC.key=RBM.key;RC.mode=RBM.lvl;rbBubble(RC.mode==='urgent'?'Raj! Got a minute? 👋':RC.mode==='good'?'Good news, Raj!':'Raj, got a minute?');if(ui.rbc)chatRender()}rbPlace();rbWrapCls()}
-  if(RC.ph==='out'||RC.ph==='react')RC.wait=Date.now()+1500}
-addEventListener('resize',()=>{if(RC.el&&RC.ph!=='off'){rbPlace();if(RC.ph==='idle'){RC.x=RC.tx;RC.el.style.transform='translateX('+RC.x+'px)'}}chatRender()});
+const rbUrg=()=>{const m=RBM,g=rbG();return !!(m&&rbCanAct()&&!ui.lg&&(m.lvl==='urgent'||(m.upd&&g&&!inOT(g))))};
+/* blink every 3–6 s (4 tiny steps of 45 ms) – skipped with reduced motion */
+function rbBlinkGo(){clearTimeout(RC.bto);if(RC.ph==='off')return;const next=()=>{RC.bto=setTimeout(rbBlinkGo,3000+Math.random()*3000)};
+  if(rbRM()||!(RC.a==='sit'||RC.a==='idle'))return next();let k=0;const st=()=>{if(k<=3){RC.blink=k;k++;rbEyes();RC.bto=setTimeout(st,45)}else{RC.blink=-1;rbEyes();next()}};st()}
+/* Update / Decline reactions: "Thanks Raj! 👍" / "Okay, noted" – then he sits back down */
+function rbReact(kind){ui.rbc=0;chatRender();const el=$('#rebel');if(!el||el.hidden||RC.ph==='off')return;
+  RC.ph='react';RC.until=Date.now()+(kind==='thanks'?1800:1400);if(RBM)RC.key=RBM.key;rbFrame(kind==='thanks'&&rbA('thumbs')?'thumbs':'idle',0);
+  rbBubble(kind==='thanks'?'Thanks Raj! 👍':kind==='same'?'All good – nothing to change':'Okay, noted');rbWrapCls()}
+/* state check, every second: sit · up (new message, ~4.5 s) · urgent (stand + wave) · chat (standing while his message is open) · react */
+function rbSync(){if(!rbHasSpr())return;const el=rbEl();if(!el)return;const f=$('#foot'),vis=!!AUTH.role&&!ui.lg&&!!f&&!f.hidden,now=Date.now();
+  if(!vis){if(RC.ph!=='off'){RC.ph='off';el.hidden=true;rbBubble('');clearTimeout(RC.bto)}return}
+  if(RC.ph==='off'){el.hidden=false;RC.ph='sit';RC.key=RBM?RBM.key:'';RC.a='';rbFrame('sit',0);rbBubble('');rbBlinkGo()}
+  if(RC.ph==='react'&&now<RC.until)return;
+  const want=rbWant(),urg=rbUrg(),m=RBM||{};let ph;
+  if(ui.rbc&&want)ph='chat';else if(urg)ph='urgent';else if(want&&m.key!==RC.key){RC.key=m.key;RC.until=now+4500;ph='up'}else if(RC.ph==='up'&&now<RC.until&&want)ph='up';else ph='sit';
+  RC.mode=m.lvl||'';
+  if(ph==='sit'){if(RC.ph!=='sit'||RC.a!=='sit'){rbFrame('sit',0);rbBubble('')}}
+  else if(ph==='up'){if(RC.ph!=='up'){rbFrame(m.lvl==='good'&&rbA('cheer')?'cheer':'idle',0);rbBubble(m.lvl==='good'?'Good news, Raj!':'Raj, got a minute?')}}
+  else if(ph==='urgent'){RC.key=m.key;RC.wv=(RC.wv+1)%2;rbFrame(rbRM()||RC.wv||!rbA('wave')?'wave':'idle',0);rbBubble('Raj! Got a minute? 👋')}
+  else if(ph==='chat'){if(RC.ph!=='chat'){rbFrame('idle',0);rbBubble('')}}
+  RC.ph=ph;RC.beat=now;rbPlace();rbWrapCls()}
+addEventListener('resize',()=>{if(RC.el&&RC.ph!=='off')rbPlace();chatRender()});
 /* ---------- chat box (bottom-right, above Rebel) ---------- */
 function vChat(){const m=RBM;if(!m||!rbWant())return '';const R=m.rep;
   const line=x=>x.k==='note'?'<div class="rbwhy2">'+esc(x.t)+'</div>':x.k==='info'?'<div class="rbwhy2">ℹ '+esc(x.t)+'</div>':
@@ -195,7 +188,7 @@ function vCourtEd(d,from){const g=G(d),now=Date.now(),run=running(g),ed=!VIEW()&
   return '<div class="cted">'+(from==='players'&&g.st?'<div class="ctr"><span class="ctn">Session<small>Started '+hm(g.st)+(g.en?' · ended '+hm(g.en):'')+' · booked end follows the actual start</small></span>'+(ed?'<button class="ol sm" data-a="sedit">✎ Start / end time</button>':'')+'</div>':'')+C.map(row).join('')+add+
    '<div style="font-size:13px;color:var(--mu)">Overtime (playing on after the booked time) doesn’t change Finance – courts stay open until you close them here. An added court is a real booking: its cost goes into Finance.</div></div>'}
 Object.assign(act,{
- rbtap:()=>{if(RC.ph!=='idle')return;ui.rbc=ui.rbc?0:1;rbWrapCls();chatRender()},rbclose:()=>{ui.rbc=0;ui.rbpl='';chatRender();rbWrapCls()},
+ rbtap:()=>{if(RC.ph==='off')return;if(rbWant()){ui.rbc=ui.rbc?0:1;rbSync();chatRender()}else act.rbhist()},rbclose:()=>{ui.rbc=0;ui.rbpl='';chatRender();rbWrapCls()},
  rbpl:x=>{ui.rbpl=ui.rbpl===x?'':x;chatRender()},
  rbgo:()=>{ui.rbc=0;ui.rbpl='';chatRender();if(ui.scr!=='app'||ui.tab!=='games'){ui.cur=TODAY()}act.rbupd()},
  rbno:()=>{const g=rbG(),m=RBM;if(g&&m){g.rbd=g.rbd||{};g.rbd[m.key]=Date.now();rbH(g,'Declined: '+(m.title||'')+' — Okay, noted','info');save()}rbReact('noted');rbThink(true);footRender();render()},
@@ -210,7 +203,7 @@ Object.assign(act,{
  cta:()=>{const d=curDate(),n=courtsOf(d).length+1,r=courtRate(d);ui.cta={n:'Court '+n,h:1,cost:r?String(r):''};render()},ctax:()=>{ui.cta=null;render()},
  ctah:x=>{const A=ui.cta,d=curDate();if(!A)return;const r=courtRate(d),h0=num(A.h);A.h=Math.max(.5,Math.min(8,h0+ +x));if(r&&(A.cost===''||num(A.cost)===Math.round(r*h0)))A.cost=String(Math.round(r*A.h));render()},
  ctaok:()=>{const A=ui.cta,d=curDate();if(!A||!d)return;addCourt(d,A);ui.cta=null;RCk='';rbThink(true);render();toast(A.n+' added'+(running(G(d))?' · tap Update to fill it':''))},
- rbsz:x=>{try{localStorage.setItem('rebels.rbsz',x)}catch(e){}if(RC.el&&RC.ph!=='off'){rbPlace();if(RC.ph==='idle'){RC.x=RC.tx;RC.el.style.transform='translateX('+RC.x+'px)'}}render()}});
+ rbsz:x=>{try{localStorage.setItem('rebels.rbsz',x)}catch(e){}if(RC.el&&RC.ph!=='off')rbPlace();render()}});
 /* every second: think (cheap unless something changed), footer, Update blink, character */
 setInterval(()=>{try{rbThink();footRender();rbSync();const b=document.querySelector('[data-tk="rbup"]');if(b){const g=rbG();b.classList.toggle('pulse',!!(g&&RBM&&RBM.upd&&!inOT(g)))}}catch(e){}},1000);
 /* ===== v25.3: our own confirm dialog (app style, dark/light) instead of the browser's box =====
