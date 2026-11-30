@@ -146,17 +146,19 @@ const act={
  qr:(x,y)=>{ui.qr={id:x,ds:y?y.split(','):[ui.fsel]};render()},closeqr:()=>{ui.qr=null;render()},
  tube:x=>{const f=fin(),n=+x;f.used=n===num(f.used)?n-1:n;fdone()},
  cby:x=>{fin().cby=x;S.lastBy=x;fdone()},bkby:x=>{ui.bk.by=x;render()},
- bkedit:x=>{const f=S.fin[x];ui.bk={d:x,court:f&&num(f.court)?f.court:'',by:(f&&f.cby)||(S.lastBy&&isOrg(S.lastBy)?S.lastBy:(S.orgs[0]||''))};render()},closebk:()=>{ui.bk=null;render()},
- bksave:()=>{const e=ui.bk;if(!num(e.court))return toast('Enter the court price');if(!e.by)return toast('Pick who paid');const f=finOf(e.d,true);f.court=e.court;f.cby=e.by;S.lastBy=e.by;S.def.court=e.court;ui.bk=null;save();render();toast('Booking saved')},
+ bkedit:x=>{const f=S.fin[x];ui.bk={d:x,court:f&&num(f.court)?f.court:'',by:(f&&f.cby)||(S.lastBy&&isOrg(S.lastBy)?S.lastBy:(S.orgs[0]||''))};ui.bk.pb=pbInit(ui.bk.by,f&&f.csh);render()},closebk:()=>{ui.bk=null;render()},
+ bksave:()=>{const e=ui.bk;if(!num(e.court))return toast('Enter the court price');const er=pbErr(e.pb,e.court);if(er)return toast(er);const q=pbOut(e.pb,e.court),f=finOf(e.d,true);f.court=e.court;f.cby=q.by;if(q.sh)f.csh=q.sh;else delete f.csh;S.lastBy=q.by;ui.cpb=null;S.def.court=e.court;ui.bk=null;save();render();toast('Booking saved')},
  bkdel:()=>{const e=ui.bk,g=S.games[e.d],pld=!!(g&&(g.st||g.hist.length));if(!confirm(pld?'Clear the price and paid by of this booking?':'Delete this unplayed session booking ('+dlab(e.d)+')?'))return;
-   if(pld){const f=S.fin[e.d];if(f){f.court='';f.cby=''}}else delSess(e.d);ui.bk=null;save();render();toast('Booking deleted')},
+   if(pld){const f=S.fin[e.d];if(f){f.court='';f.cby='';delete f.csh}}else delSess(e.d);ui.bk=null;save();render();toast('Booking deleted')},
  cnt:x=>{const s=calc(ui.fsel),f=fin();f.cnt=f.cnt||{};f.cnt[x]=!s.ids.includes(x);fdone()},oby:x=>{ui.oby=x;S.lastBy=x;render()},
- addoth:()=>{const l=($('#olab').value||'').trim(),a=num($('#oamt').value);if(!a)return toast('Enter an amount');fin().oth.push({lab:l||'Misc',amt:a,by:ui.oby||S.lastBy||''});fdone()},
+ addoth:()=>{const l=($('#olab').value||'').trim(),a=num($('#oamt').value);if(!a)return toast('Enter an amount');const pb=othPb();if(!pb.ids.length&&(S.orgs||[]).length)return toast('Pick who paid');ui.oamt=String(a);pbFill(pb,a);const er=pb.ids.length?pbErr(pb,a):'';if(er)return toast(er);const q=pb.ids.length?pbOut(pb,a):{by:S.lastBy||''},o={lab:l||'Misc',amt:a,by:q.by};if(q.sh)o.sh=q.sh;fin().oth.push(o);if(q.by)S.lastBy=q.by;ui.olab='';ui.oamt='';pb.tch=[];pb.amt={};pbFill(pb,0);fdone()},
+ pbt:(x,y)=>{const single=/1$/.test(y),key=single?y.slice(0,-1):y,P2=PB[key],pb=P2.st();if(!pb)return;const i=pb.ids.indexOf(x);if(single)pb.ids=[x];else if(i>=0)pb.ids.splice(i,1);else pb.ids.push(x);pb.tch=pb.tch.filter(k=>k!==x);if(key==='ent')ui.ent.by=pb.ids[0]||'';if(key==='bk')ui.bk.by=pb.ids[0]||'';if(pb.ids[0])S.lastBy=pb.ids[0];pbFill(pb,P2.tot());if(P2.save)P2.save();render()},
+ pbeq:(x,y)=>{const P2=PB[y],pb=P2.st();if(!pb)return;pb.tch=[];pbFill(pb,P2.tot());if(P2.save)P2.save();render()},
  rmoth:x=>{fin().oth.splice(+x,1);fdone()},
  open:x=>{ui.open=ui.open===x?null:x;render()},
  rpm:x=>{ui.rp={m:x};render()},ef:x=>{ui.ef=x;render()},
- entnew:(x,y)=>{ui.ent={t:x,d:TODAY(),amt:'',by:(x!=='pay'&&x!=='xfer'&&y)?y:(S.lastBy||''),from:y||'',to:'',note:'',tubes:'',loc:S.locs[0]||'',nc:1,hrs:2,dates:[]};render()},
- entedit:x=>{const e=S.ent.find(o=>o.id===x);if(!e)return;ui.ent=JSON.parse(JSON.stringify(Object.assign({dates:[],tubes:'',nc:1,hrs:2,loc:'',from:'',to:'',by:''},e)));render()},
+ entnew:(x,y)=>{ui.ent={t:x,d:TODAY(),amt:'',by:(x!=='pay'&&x!=='xfer'&&y)?y:(S.lastBy||''),from:y||'',to:'',note:'',tubes:'',loc:S.locs[0]||'',nc:1,hrs:2,dates:[]};ui.ent.pb=pbInit(ui.ent.by&&isOrg(ui.ent.by)?ui.ent.by:'',null);render()},
+ entedit:x=>{const e=S.ent.find(o=>o.id===x);if(!e)return;ui.ent=JSON.parse(JSON.stringify(Object.assign({dates:[],tubes:'',nc:1,hrs:2,loc:'',from:'',to:'',by:''},e)));ui.ent.pb=pbInit(e.by,e.sh);render()},
  closeent:()=>{ui.ent=null;render()},entt:x=>{ui.ent.t=x;render()},
  enday:x=>{const a=ui.ent.dates,i=a.indexOf(x);if(i>=0)a.splice(i,1);else a.push(x);render()},
  enfrom:x=>{ui.ent.from=x;render()},ento:x=>{ui.ent.to=x;render()},enby:x=>{ui.ent.by=x;render()},
@@ -196,8 +198,10 @@ document.addEventListener('input',e=>{const el=e.target,k=el.dataset.i;if(!k)ret
   else if(k==='sc_n'){ui.sc.courts[+el.dataset.x].n=el.value}
   else if(k==='cta_n'){if(ui.cta)ui.cta.n=el.value}else if(k==='cta_c'){if(ui.cta)ui.cta.cost=el.value}
   else if(k.startsWith('am_')){ui.am[k.slice(3)]=el.value}
-  else if(k==='bk_court'){if(ui.bk)ui.bk.court=el.value}
-  else if(k.startsWith('f_')){const f=k.slice(2);finOf(ui.fsel,true)[f]=el.value;S.def[f]=el.value;save();ui.saved='✓ Auto-saved';const s=$('#fsaved');if(s)s.textContent=ui.saved;clearTimeout(window.__fr);window.__fr=setTimeout(()=>{const a=document.activeElement,id=a&&a.dataset.i;render();if(id){const n=document.querySelector('[data-i="'+id+'"]');if(n){n.focus();const v=n.value;try{n.setSelectionRange(v.length,v.length)}catch(err){}}}},700)}
+  else if(k==='bk_court'){if(ui.bk){ui.bk.court=el.value;pbTot('bk')}}
+  else if(k==='olab'){ui.olab=el.value}else if(k==='oamt'){ui.oamt=el.value;pbTot('oth')}
+  else if(k.startsWith('pb_')){pbType(k.slice(3),el.dataset.x,el.value)}
+  else if(k.startsWith('f_')){const f=k.slice(2);finOf(ui.fsel,true)[f]=el.value;S.def[f]=el.value;if(f==='court')pbTot('cby');save();ui.saved='✓ Auto-saved';const s=$('#fsaved');if(s)s.textContent=ui.saved;clearTimeout(window.__fr);window.__fr=setTimeout(()=>{const a=document.activeElement,id=a&&a.dataset.i;render();if(id){const n=document.querySelector('[data-i="'+id+'"]');if(n){n.focus();const v=n.value;try{n.setSelectionRange(v.length,v.length)}catch(err){}}}},700)}
   else if(k.startsWith('ge_')){const e=ui.ge,f=k.slice(3);e[f]=el.value;if(f==='en'&&e.st&&el.value){let m=(tms(e.d,el.value)-tms(e.d,e.st))/60000;if(m<=0)m+=1440;e.du=Math.round(m);$('#ge_du').value=e.du}
     else if((f==='st'||f==='du')&&$('#ge_en'))$('#ge_en').value=e.st&&num(e.du)?hm(tms(e.d,e.st)+num(e.du)*60000):''}
   else if(k.startsWith('se_')){ui.se[k.slice(3)]=el.value}
@@ -205,7 +209,7 @@ document.addEventListener('input',e=>{const el=e.target,k=el.dataset.i;if(!k)ret
   else if(k==='ap_q'){ui.ap.q=el.value;$('#aplist').innerHTML=vAPList()}
   else if(k==='ap_cn'){ui.ap.courts[+el.dataset.x].n=el.value}else if(k==='ap_cost'){ui.ap.cost=el.value}else if(k==='ap_sh'){ui.ap.sh=el.value}
   else if(k==='er_sa'||k==='er_sb'){const r=ui.er.r[el.dataset.x]=ui.er.r[el.dataset.x]||{sa:'',sb:''};r[k.slice(3)]=el.value;if(el.value!==''&&!r.p)r.p='y'}
-  else if(k.startsWith('en_')){ui.ent[k.slice(3)]=el.value}
+  else if(k.startsWith('en_')){ui.ent[k.slice(3)]=el.value;if(k==='en_amt')pbTot('ent')}
   else if(k==='g_pts'||k==='fp_pts'||k==='lv_pts'){const g=CG(),v=Math.round(num(el.value));if(v<1||v>99)return;
     if(k==='g_pts'){const o=+g.pts;g.pts=v;S.def.pts=v;/* H8: next session starts with this value */(g.fp||[]).forEach(x=>{if(+x.pts===o||+x.pts===v)delete x.pts});(g.live||[]).forEach(L=>{if(+L.pts===o)L.pts=v})}
     else if(k==='fp_pts'){const x=(g.fp||[]).find(o=>o.n==el.dataset.x);if(x){if(v===+g.pts)delete x.pts;else x.pts=v}}

@@ -59,7 +59,7 @@ function vReport(ds,title){const all=allCalc(),sel=all.filter(s=>ds.includes(s.d
   const tl=a=>'<div class="tl">'+a.map(([l,v])=>'<div><i>'+l+'</i><b>'+v+'</b></div>').join('')+'</div>';
   const secs=sel.map((s,k)=>{const g=S.games[s.d];
     const pay=s.ids.slice().sort((a,b)=>nameOf(a).localeCompare(nameOf(b))).map(id=>{const p=payOf(s.f,id);return tr([esc(nameOf(id)),p?'Paid · '+(p.m==='bank'?'Bank':'Cash')+(p.by?' · '+esc(nameOf(p.by)):''):'<b style="color:#C0392B">Not paid</b>',p?A(s.FEE):'—'])});
-    const ex=[tr(['Court booking',esc(s.loc)+' · '+courtSum(s.d)+(s.pk?' · package share':''),A(s.COURT)]),tr(['Shuttles',num(s.f.used)+' × '+A(s.PER),A(s.shut)])].concat(s.f.oth.map(o=>tr([esc(o.lab||'Misc'),o.by?esc(nameOf(o.by)):'',A(num(o.amt))])));
+    const ex=[tr(['Court booking',esc(s.loc)+' · '+courtSum(s.d)+(s.pk?' · package share':''),A(s.COURT)]),tr(['Shuttles',num(s.f.used)+' × '+A(s.PER),A(s.shut)])].concat(s.f.oth.map(o=>tr([esc(o.lab||'Misc'),o.by?esc(shLab(o.by,o.sh,o.amt)):'',A(num(o.amt))])));
     let gm='<div class="bar">GAMES</div><div>No games recorded.</div>';
     if(g&&(g.hist.length||g.st)){const cnt=counts(g,false),tot=g.hist.reduce((a,h)=>a+h.s,0);
       const rows=g.hist.slice().reverse().sort((a,b)=>a.c-b.c).map((h,j)=>{const tie=h.sa===h.sb,aw=h.sa>h.sb;return tr([j+1,esc(cname(s.d,h.c-1))+' · '+hlab(h),esc(tn(h,0)),'<b>'+h.sa+' – '+h.sb+'</b>',esc(tn(h,1)),tie?'Draw':esc(tn(h,aw?0:1)),fmt(h.s)])});

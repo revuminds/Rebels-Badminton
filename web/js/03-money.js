@@ -42,17 +42,22 @@ function bkOf(d){const D=S.days[d],g=S.games[d],f=S.fin[d],t=TODAY(),pk=pkgsFor(
     st:g&&g.st?'Played':post?'Postponed':d>=t?'Upcoming':'Not played'}}
 function bookings(p){const t=TODAY(),ds=Object.keys(S.days).filter(d=>isSched(d)&&(d>=t||inPer(d,p))).sort().reverse(),m={};
   ds.forEach(d=>{const k=d.slice(0,7);(m[k]=m[k]||[]).push(bkOf(d))});return Object.keys(m).sort().reverse().map(k=>({m:k,rows:m[k]}))}
+/* v27: shared "Paid by" – by = first payer, sh = {orgId: amount} only when 2+ payers (old entries: 100% by) */
+function shOf(by,sh,amt){amt=num(amt);const k=sh?Object.keys(sh):[];if(k.length>1){const t=k.reduce((a,i)=>a+num(sh[i]),0),o={};k.forEach(i=>o[i]=t>0?num(sh[i])*amt/t:amt/k.length);return o}return{[by||'']:amt}}
+const n2=v=>(Math.round(v*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
+function shLab(by,sh,amt){const o=shOf(by,sh,amt),k=Object.keys(o);return k.length>1?k.map(i=>nameOf(i).split(' ')[0]+' '+n2(o[i])).join(' · '):(by?nameOf(by):'')}
+const shAdd=(org,f,by,sh,amt)=>{const o=shOf(by,sh,amt);Object.keys(o).forEach(i=>org(i)[f]+=o[i])};
 /* ---------- Rebels: organisers' money ---------- */
 function inPer(d,p){if(!p||p.m==='all')return true;return p.m==='month'?d.slice(0,7)===p.v:d.slice(0,4)===p.v}
 function rebels(p){const all=allCalc(),list=all.filter(s=>inPer(s.d,p)),E=(S.ent||[]),o={};
   const org=k=>{if(!o[k])o[k]={id:k,courts:0,shut:0,oth:0,top:0,cash:0,bank:0,pin:0,pout:0};return o[k]};
   (S.orgs||[]).forEach(org);
   E.forEach(e=>{if(!inPer(e.d,p))return;const a=num(e.amt);
-    if(e.t==='pkg')org(e.by||'').courts+=a;else if(e.t==='stock')org(e.by||'').shut+=a;else if(e.t==='oth')org(e.by||'').oth+=a;else if(e.t==='top')org(e.by||'').top+=a
+    if(e.t==='pkg')shAdd(org,'courts',e.by,e.sh,a);else if(e.t==='stock')shAdd(org,'shut',e.by,e.sh,a);else if(e.t==='oth')shAdd(org,'oth',e.by,e.sh,a);else if(e.t==='top')org(e.by||'').top+=a
     else if(e.t==='pay'||e.t==='xfer'){org(e.from||'').pout+=a;org(e.to||'').pin+=a}});
-  list.forEach(s=>{if(!s.pk&&s.COURT)org(s.f.cby||'').courts+=s.COURT;s.f.oth.forEach(x=>org(x.by||'').oth+=num(x.amt));
-    if(!ENT('stock').length&&s.shut)org(s.f.cby||'').shut+=s.shut});
-  Object.keys(S.days).forEach(d=>{if(d>TODAY()&&isSched(d)&&inPer(d,p)&&!pkgsFor(d).length&&S.fin[d]&&num(S.fin[d].court))org(S.fin[d].cby||'').courts+=num(S.fin[d].court)});
+  list.forEach(s=>{if(!s.pk&&s.COURT)shAdd(org,'courts',s.f.cby,s.f.csh,s.COURT);s.f.oth.forEach(x=>shAdd(org,'oth',x.by,x.sh,x.amt));
+    if(!ENT('stock').length&&s.shut)shAdd(org,'shut',s.f.cby,s.f.csh,s.shut)});
+  Object.keys(S.days).forEach(d=>{if(d>TODAY()&&isSched(d)&&inPer(d,p)&&!pkgsFor(d).length&&S.fin[d]&&num(S.fin[d].court))shAdd(org,'courts',S.fin[d].cby,S.fin[d].csh,S.fin[d].court)});
   const h=holds(list);Object.keys(h).forEach(k=>{org(k).cash+=h[k].cash;org(k).bank+=h[k].bank});
   /* v20: spend = courts+shuttles+other (real costs). put = spend + top-ups (own cash added to the kitty).
      coll = fees collected; hold = fees + top-ups + paybacks in − out = cash he has. pos = hold − put = balance with him
@@ -62,13 +67,13 @@ function rebels(p){const all=allCalc(),list=all.filter(s=>inPer(s.d,p)),E=(S.ent
   return{o,list,spent,coll,unpaid:list.reduce((a,s)=>a+s.due,0),bal:coll-spent,cph:visits?kinv/visits:0,visits}}
 /* automatic + manual entries, newest first */
 function entries(p){const out=[];allCalc().filter(s=>inPer(s.d,p)).forEach(s=>{
-    if(!s.pk&&s.COURT)out.push({d:s.d,k:'put',lab:'Court · '+dlab(s.d)+' · '+s.loc,who:s.f.cby,amt:s.COURT,auto:1});
-    s.f.oth.forEach(x=>out.push({d:s.d,k:'put',lab:(x.lab||'Other')+' · '+dlab(s.d),who:x.by,amt:num(x.amt),auto:1}));
+    if(!s.pk&&s.COURT)out.push({d:s.d,k:'put',lab:'Court · '+dlab(s.d)+' · '+s.loc,who:s.f.cby,wl:shLab(s.f.cby,s.f.csh,s.COURT),amt:s.COURT,auto:1});
+    s.f.oth.forEach(x=>out.push({d:s.d,k:'put',lab:(x.lab||'Other')+' · '+dlab(s.d),who:x.by,wl:shLab(x.by,x.sh,x.amt),amt:num(x.amt),auto:1}));
     const h=holds([s]);Object.keys(h).forEach(k=>{if(h[k].cash)out.push({d:s.d,k:'coll',lab:'Fees · '+dlab(s.d)+' · cash',who:k,amt:h[k].cash,auto:1});if(h[k].bank)out.push({d:s.d,k:'coll',lab:'Fees · '+dlab(s.d)+' · bank',who:k,amt:h[k].bank,auto:1})})});
-  Object.keys(S.days).forEach(d=>{if(d>TODAY()&&isSched(d)&&inPer(d,p)&&!pkgsFor(d).length&&S.fin[d]&&num(S.fin[d].court))out.push({d,k:'put',lab:'Court booking · '+dlab(d)+' · '+(S.days[d].loc||''),who:S.fin[d].cby,amt:num(S.fin[d].court),auto:1})});
+  Object.keys(S.days).forEach(d=>{if(d>TODAY()&&isSched(d)&&inPer(d,p)&&!pkgsFor(d).length&&S.fin[d]&&num(S.fin[d].court))out.push({d,k:'put',lab:'Court booking · '+dlab(d)+' · '+(S.days[d].loc||''),who:S.fin[d].cby,wl:shLab(S.fin[d].cby,S.fin[d].csh,S.fin[d].court),amt:num(S.fin[d].court),auto:1})});
   (S.ent||[]).forEach(e=>{if(!inPer(e.d,p))return;const L={pkg:'Court package · '+(e.loc||'')+' · '+(e.dates||[]).length+' sessions',stock:'Shuttle stock · '+num(e.tubes)+' tubes',oth:'Other · '+(e.note||''),top:'Top-up'+(e.note?' · '+e.note:''),
     pay:'Payback '+nameOf(e.from)+' → '+nameOf(e.to),xfer:'Transfer '+nameOf(e.from)+' → '+nameOf(e.to)}[e.t];
-    out.push({d:e.d,k:e.t==='pay'||e.t==='xfer'?'pb':'put',lab:L,who:e.t==='pay'||e.t==='xfer'?'':e.by,amt:num(e.amt),id:e.id})});
+    out.push({d:e.d,k:e.t==='pay'||e.t==='xfer'?'pb':'put',lab:L,who:e.t==='pay'||e.t==='xfer'?'':e.by,wl:e.t==='pay'||e.t==='xfer'?'':shLab(e.by,e.sh,e.amt),amt:num(e.amt),id:e.id})});
   return out.sort((a,b)=>b.d<a.d?-1:b.d>a.d?1:0)}
 /* last 3 months pace → next 3 months */
 function forecast(){const t=TODAY(),from=addD(t,-91),L=allCalc().filter(s=>s.d>=from),R=rebels({m:'all'});

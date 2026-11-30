@@ -1425,17 +1425,22 @@ function bkOf(d){const D=S.days[d],g=S.games[d],f=S.fin[d],t=TODAY(),pk=pkgsFor(
     st:g&&g.st?'Played':post?'Postponed':d>=t?'Upcoming':'Not played'}}
 function bookings(p){const t=TODAY(),ds=Object.keys(S.days).filter(d=>isSched(d)&&(d>=t||inPer(d,p))).sort().reverse(),m={};
   ds.forEach(d=>{const k=d.slice(0,7);(m[k]=m[k]||[]).push(bkOf(d))});return Object.keys(m).sort().reverse().map(k=>({m:k,rows:m[k]}))}
+/* v27: shared "Paid by" – by = first payer, sh = {orgId: amount} only when 2+ payers (old entries: 100% by) */
+function shOf(by,sh,amt){amt=num(amt);const k=sh?Object.keys(sh):[];if(k.length>1){const t=k.reduce((a,i)=>a+num(sh[i]),0),o={};k.forEach(i=>o[i]=t>0?num(sh[i])*amt/t:amt/k.length);return o}return{[by||'']:amt}}
+const n2=v=>(Math.round(v*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
+function shLab(by,sh,amt){const o=shOf(by,sh,amt),k=Object.keys(o);return k.length>1?k.map(i=>nameOf(i).split(' ')[0]+' '+n2(o[i])).join(' · '):(by?nameOf(by):'')}
+const shAdd=(org,f,by,sh,amt)=>{const o=shOf(by,sh,amt);Object.keys(o).forEach(i=>org(i)[f]+=o[i])};
 /* ---------- Rebels: organisers' money ---------- */
 function inPer(d,p){if(!p||p.m==='all')return true;return p.m==='month'?d.slice(0,7)===p.v:d.slice(0,4)===p.v}
 function rebels(p){const all=allCalc(),list=all.filter(s=>inPer(s.d,p)),E=(S.ent||[]),o={};
   const org=k=>{if(!o[k])o[k]={id:k,courts:0,shut:0,oth:0,top:0,cash:0,bank:0,pin:0,pout:0};return o[k]};
   (S.orgs||[]).forEach(org);
   E.forEach(e=>{if(!inPer(e.d,p))return;const a=num(e.amt);
-    if(e.t==='pkg')org(e.by||'').courts+=a;else if(e.t==='stock')org(e.by||'').shut+=a;else if(e.t==='oth')org(e.by||'').oth+=a;else if(e.t==='top')org(e.by||'').top+=a
+    if(e.t==='pkg')shAdd(org,'courts',e.by,e.sh,a);else if(e.t==='stock')shAdd(org,'shut',e.by,e.sh,a);else if(e.t==='oth')shAdd(org,'oth',e.by,e.sh,a);else if(e.t==='top')org(e.by||'').top+=a
     else if(e.t==='pay'||e.t==='xfer'){org(e.from||'').pout+=a;org(e.to||'').pin+=a}});
-  list.forEach(s=>{if(!s.pk&&s.COURT)org(s.f.cby||'').courts+=s.COURT;s.f.oth.forEach(x=>org(x.by||'').oth+=num(x.amt));
-    if(!ENT('stock').length&&s.shut)org(s.f.cby||'').shut+=s.shut});
-  Object.keys(S.days).forEach(d=>{if(d>TODAY()&&isSched(d)&&inPer(d,p)&&!pkgsFor(d).length&&S.fin[d]&&num(S.fin[d].court))org(S.fin[d].cby||'').courts+=num(S.fin[d].court)});
+  list.forEach(s=>{if(!s.pk&&s.COURT)shAdd(org,'courts',s.f.cby,s.f.csh,s.COURT);s.f.oth.forEach(x=>shAdd(org,'oth',x.by,x.sh,x.amt));
+    if(!ENT('stock').length&&s.shut)shAdd(org,'shut',s.f.cby,s.f.csh,s.shut)});
+  Object.keys(S.days).forEach(d=>{if(d>TODAY()&&isSched(d)&&inPer(d,p)&&!pkgsFor(d).length&&S.fin[d]&&num(S.fin[d].court))shAdd(org,'courts',S.fin[d].cby,S.fin[d].csh,S.fin[d].court)});
   const h=holds(list);Object.keys(h).forEach(k=>{org(k).cash+=h[k].cash;org(k).bank+=h[k].bank});
   /* v20: spend = courts+shuttles+other (real costs). put = spend + top-ups (own cash added to the kitty).
      coll = fees collected; hold = fees + top-ups + paybacks in − out = cash he has. pos = hold − put = balance with him
@@ -1445,13 +1450,13 @@ function rebels(p){const all=allCalc(),list=all.filter(s=>inPer(s.d,p)),E=(S.ent
   return{o,list,spent,coll,unpaid:list.reduce((a,s)=>a+s.due,0),bal:coll-spent,cph:visits?kinv/visits:0,visits}}
 /* automatic + manual entries, newest first */
 function entries(p){const out=[];allCalc().filter(s=>inPer(s.d,p)).forEach(s=>{
-    if(!s.pk&&s.COURT)out.push({d:s.d,k:'put',lab:'Court · '+dlab(s.d)+' · '+s.loc,who:s.f.cby,amt:s.COURT,auto:1});
-    s.f.oth.forEach(x=>out.push({d:s.d,k:'put',lab:(x.lab||'Other')+' · '+dlab(s.d),who:x.by,amt:num(x.amt),auto:1}));
+    if(!s.pk&&s.COURT)out.push({d:s.d,k:'put',lab:'Court · '+dlab(s.d)+' · '+s.loc,who:s.f.cby,wl:shLab(s.f.cby,s.f.csh,s.COURT),amt:s.COURT,auto:1});
+    s.f.oth.forEach(x=>out.push({d:s.d,k:'put',lab:(x.lab||'Other')+' · '+dlab(s.d),who:x.by,wl:shLab(x.by,x.sh,x.amt),amt:num(x.amt),auto:1}));
     const h=holds([s]);Object.keys(h).forEach(k=>{if(h[k].cash)out.push({d:s.d,k:'coll',lab:'Fees · '+dlab(s.d)+' · cash',who:k,amt:h[k].cash,auto:1});if(h[k].bank)out.push({d:s.d,k:'coll',lab:'Fees · '+dlab(s.d)+' · bank',who:k,amt:h[k].bank,auto:1})})});
-  Object.keys(S.days).forEach(d=>{if(d>TODAY()&&isSched(d)&&inPer(d,p)&&!pkgsFor(d).length&&S.fin[d]&&num(S.fin[d].court))out.push({d,k:'put',lab:'Court booking · '+dlab(d)+' · '+(S.days[d].loc||''),who:S.fin[d].cby,amt:num(S.fin[d].court),auto:1})});
+  Object.keys(S.days).forEach(d=>{if(d>TODAY()&&isSched(d)&&inPer(d,p)&&!pkgsFor(d).length&&S.fin[d]&&num(S.fin[d].court))out.push({d,k:'put',lab:'Court booking · '+dlab(d)+' · '+(S.days[d].loc||''),who:S.fin[d].cby,wl:shLab(S.fin[d].cby,S.fin[d].csh,S.fin[d].court),amt:num(S.fin[d].court),auto:1})});
   (S.ent||[]).forEach(e=>{if(!inPer(e.d,p))return;const L={pkg:'Court package · '+(e.loc||'')+' · '+(e.dates||[]).length+' sessions',stock:'Shuttle stock · '+num(e.tubes)+' tubes',oth:'Other · '+(e.note||''),top:'Top-up'+(e.note?' · '+e.note:''),
     pay:'Payback '+nameOf(e.from)+' → '+nameOf(e.to),xfer:'Transfer '+nameOf(e.from)+' → '+nameOf(e.to)}[e.t];
-    out.push({d:e.d,k:e.t==='pay'||e.t==='xfer'?'pb':'put',lab:L,who:e.t==='pay'||e.t==='xfer'?'':e.by,amt:num(e.amt),id:e.id})});
+    out.push({d:e.d,k:e.t==='pay'||e.t==='xfer'?'pb':'put',lab:L,who:e.t==='pay'||e.t==='xfer'?'':e.by,wl:e.t==='pay'||e.t==='xfer'?'':shLab(e.by,e.sh,e.amt),amt:num(e.amt),id:e.id})});
   return out.sort((a,b)=>b.d<a.d?-1:b.d>a.d?1:0)}
 /* last 3 months pace → next 3 months */
 function forecast(){const t=TODAY(),from=addD(t,-91),L=allCalc().filter(s=>s.d>=from),R=rebels({m:'all'});
@@ -1940,6 +1945,36 @@ function benchTick(g,el,now){const r=benchRows(g,now).find(x=>x.id===el.dataset.
 /* ===== Finance: The Kitty | Rebels (PIN-locked) ===== */
 const orgName=id=>id?nameOf(id):'—';
 const orgChips=(cur,a,x)=>(S.orgs||[]).length?(S.orgs||[]).map(o=>'<button class="orgc sm'+(cur===o?' on':'')+'" data-a="'+a+'" data-x="'+(x!=null?x:o)+'"'+(x!=null?' data-y="'+o+'"':'')+'>'+esc(nameOf(o))+'</button>').join(''):'<span style="font-size:13px;color:var(--mu)">Pick organizers in Settings</span>';
+/* v27: shared Paid by editor – pb={ids:[org…], amt:{id:'950'}, tch:[ids typed by hand]}; keys ent · bk · oth · cby (Kitty court, saves at once) */
+const r2=v=>Math.round(v*100)/100;
+function pbInit(by,sh){const k=sh?Object.keys(sh):[],ids=k.length>1?k:by?[by]:[],pb={ids,amt:{},tch:[]};
+  if(ids.length>1){ids.forEach(i=>pb.amt[i]=String(r2(num(sh[i]))));const v=ids.map(i=>num(sh[i]));if(Math.max(...v)-Math.min(...v)>.011)pb.tch=ids.slice(0,-1)}return pb}
+function pbFill(pb,total){if(pb.ids.length<2){pb.amt={};pb.tch=[];return}pb.tch=pb.tch.filter(i=>pb.ids.includes(i));
+  const u=pb.ids.filter(i=>!pb.tch.includes(i));if(!u.length)return;let rest=r2(num(total)-pb.tch.reduce((a,i)=>a+num(pb.amt[i]),0));
+  const each=Math.floor(rest/u.length*100)/100;u.forEach((i,j)=>{pb.amt[i]=String(j===u.length-1?r2(rest-each*(u.length-1)):each)})}
+function pbDiff(pb,total){return pb.ids.length<2?0:r2(num(total)-pb.ids.reduce((a,i)=>a+num(pb.amt[i]),0))}
+function pbErr(pb,total){if(!pb.ids.length)return 'Pick who paid';if(pb.ids.length<2)return '';if(pb.ids.some(i=>num(pb.amt[i])<0))return 'Shared amounts can’t be below 0';const d=pbDiff(pb,total);return Math.abs(d)>.01?'Shared amounts must add up to '+A(num(total))+' (difference '+A(Math.abs(d))+')':''}
+function pbOut(pb,total){const o={by:pb.ids[0]||''};if(pb.ids.length>1){o.sh={};pb.ids.forEach(i=>o.sh[i]=r2(num(pb.amt[i])))}return o}
+function cpb(){const d=ui.fsel,f=finOf(d,false),old=ui.cpb,pb=pbInit(f.cby,f.csh);if(old&&old.d===d&&old.ids.join()===pb.ids.join())pb.tch=old.tch.slice();pb.d=d;ui.cpb=pb;return pb}
+function cpbSave(){const pb=ui.cpb,f=finOf(ui.fsel,true);if(pbErr(pb,f.court)&&pb.ids.length)return;const o=pbOut(pb,f.court);f.cby=o.by;if(o.sh)f.csh=o.sh;else delete f.csh;if(o.by)S.lastBy=o.by;save()}
+function othPb(){if(!ui.opb){const b=ui.oby||S.lastBy;ui.opb=pbInit(b&&isOrg(b)?b:'',null)}return ui.opb}
+const PB={ent:{st:()=>ui.ent&&ui.ent.pb,tot:()=>num(ui.ent.amt)},bk:{st:()=>ui.bk&&ui.bk.pb,tot:()=>num(ui.bk.court)},
+  oth:{st:othPb,tot:()=>num(ui.oamt)},cby:{st:()=>ui.cpb&&ui.cpb.d===ui.fsel?ui.cpb:cpb(),tot:()=>num(finOf(ui.fsel,false).court),save:cpbSave}};
+function pbUI(key,single){const pb=PB[key].st(),tot=PB[key].tot(),os=S.orgs||[];
+  if(!os.length)return '<span style="font-size:13px;color:var(--mu)">Pick organizers in Settings</span>';
+  const chips=os.map(o=>'<button class="orgc sm'+(pb.ids.includes(o)?' on':'')+'" data-a="pbt" data-x="'+o+'" data-y="'+key+(single?'1':'')+'">'+(pb.ids.includes(o)&&!single?'✓ ':'')+esc(nameOf(o))+'</button>').join('');
+  let sh='';if(pb.ids.length>1){const d=pbDiff(pb,tot);
+    sh='<div class="pbsh" style="display:flex;flex-direction:column;gap:6px;background:var(--bg);border-radius:12px;padding:10px 12px;width:100%"><div class="sb"><span class="lab">SHARED · '+A(tot)+'</span><button class="ol sm" data-a="pbeq" data-y="'+key+'">Split equally</button></div>'+
+     pb.ids.map(i=>'<div class="row" style="gap:10px"><span style="flex:1;font-weight:600">'+esc(nameOf(i))+'</span><input class="gei" style="width:130px;height:44px" type="number" inputmode="decimal" min="0" step="0.01" value="'+esc(pb.amt[i]||'')+'" data-i="pb_'+key+'" data-x="'+i+'" aria-label="'+esc(nameOf(i))+' share"></div>').join('')+
+     '<div id="pbd_'+key+'" style="font-size:13px;font-weight:600;color:'+(Math.abs(d)>.01?'var(--bad)':'var(--mu)')+'">'+pbDTxt(pb,tot)+'</div></div>'}
+  return '<div class="row" style="flex-wrap:wrap;gap:6px;width:100%">'+chips+(single||pb.ids.length>1?'':'<span style="font-size:12px;color:var(--mu)">tick more to share</span>')+sh+'</div>'}
+function pbDTxt(pb,tot){const d=pbDiff(pb,tot);return pb.ids.some(i=>num(pb.amt[i])<0)?'An amount is below 0 – fix it':Math.abs(d)>.01?(d>0?A(d)+' still to assign':A(-d)+' too much')+' – must add up to '+A(tot):'Adds up ✓ · type one amount, the rest re-fills'}
+function pbDom(key){const pb=PB[key].st(),tot=PB[key].tot(),a=document.activeElement;
+  document.querySelectorAll('[data-i="pb_'+key+'"]').forEach(n=>{if(n!==a)n.value=pb.amt[n.dataset.x]||''});
+  const d=document.getElementById('pbd_'+key);if(d){d.textContent=pbDTxt(pb,tot);d.style.color=Math.abs(pbDiff(pb,tot))>.01||pb.ids.some(i=>num(pb.amt[i])<0)?'var(--bad)':'var(--mu)'}
+  const h=document.querySelector('.pbsh .lab');if(h&&key!=='cby')document.querySelectorAll('.pbsh .lab').forEach(l=>l.textContent='SHARED · '+A(tot))}
+function pbType(key,id,v){const P2=PB[key],pb=P2.st();if(!pb)return;pb.amt[id]=v;pb.tch=pb.tch.filter(i=>i!==id);pb.tch.push(id);if(pb.tch.length>=pb.ids.length)pb.tch.shift();pbFill(pb,P2.tot());if(P2.save)P2.save();pbDom(key)}
+function pbTot(key){const P2=PB[key],pb=P2.st();if(!pb||pb.ids.length<2)return;pbFill(pb,P2.tot());if(P2.save)P2.save();pbDom(key)}
 function vFinance(){if(!canFin())return '<div class="pn"><div class="empty">Finance is for admin and organizer only.</div></div>';
   const top='<div class="sb"><div class="row" style="gap:14px"><h1>FIN<span>ANCE</span></h1><div class="seg">'+['kitty','rebels'].map(k=>'<button class="'+(ui.fsub===k?'on':'')+'" data-a="fsub" data-x="'+k+'">'+(k==='kitty'?'The Kitty':'Rebels')+'</button>').join('')+'</div></div>'+
    '</div>';
@@ -1964,7 +1999,7 @@ function headTiles(sel,lab){const sum=x=>sel.reduce((a,s)=>a+s[x],0),c=sum('ret'
    '<div class="btile" style="background:'+(b<0?'var(--bad)':'var(--ok)')+';color:var(--bg)"><i style="color:var(--bg);font-weight:600">Balance</i><b>'+sg(b)+'</b></div></div></div>'}
 function sumBoxes(s){const bx=(h,c,big,lines)=>'<div class="sbox" style="border-top:3px solid '+c+'"><div style="font-size:12px;letter-spacing:.12em;color:var(--mu);font-weight:700">'+h+'</div><div class="d" style="font-size:28px;line-height:1">'+big+'</div>'+lines.map(([k,v])=>'<div class="kv"><span>'+k+'</span><span>'+v+'</span></div>').join('')+'</div>';
   return '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">'+
-   bx('COURTS','#5AA9E6',A(s.COURT),[['Location',esc(s.loc)],['Courts',courtSum(s.d)],['Played / booked',(s.ps?fmtH(s.ps):'—')+' / '+hrsL(s.bh)],[s.pk?'From package':'Paid by',s.pk?'share':esc(orgName(s.f.cby))]])+
+   bx('COURTS','#5AA9E6',A(s.COURT),[['Location',esc(s.loc)],['Courts',courtSum(s.d)],['Played / booked',(s.ps?fmtH(s.ps):'—')+' / '+hrsL(s.bh)],[s.pk?'From package':'Paid by',s.pk?'share':esc(shLab(s.f.cby,s.f.csh,s.COURT)||'—')]])+
    bx('PLAYERS &amp; FEES','#3DDC97',s.pdn+' / '+s.pl+' paid',[['Fee',A(s.FEE)],['Collected',A(s.ret)],['Pending',s.due?esc(s.ids.filter(id=>!s.f.paid[id]).map(nameOf).join(', '))+' · '+A(s.due):'None']])+
    bx('SHUTTLES','#FFD23F',num(s.f.used)+' used',[['Per shuttle',A(s.PER)],['Cost',A(s.shut)],['Other',A(s.oth)]])+
    bx('SESSION TOTAL',s.sav<0?'#FF6B5B':'#3DDC97','AED '+sg(s.sav),[['Invested',A(s.inv)],['Returns',A(s.ret)],['Cost per head',s.pl?A(s.inv/s.pl):'—']])+'</div>'}
@@ -1992,14 +2027,14 @@ function vCnt(c){if(!c.all.length)return '';return '<div class="lab" style="marg
 function vFBoxes(c){const u=num(c.f.used),N=SPT(),rows=Math.floor(u/N)+1,sl=stockLeft();
   const tubeRows=Array.from({length:rows},(_,r)=>'<div class="row" style="gap:6px"><span style="width:64px;font-size:13px;color:var(--mu);font-weight:600">Tube '+(r+1)+'</span>'+Array.from({length:N},(_,i)=>{const n=r*N+i+1;return '<button class="tube'+(n<=u?' on':'')+'" data-a="tube" data-x="'+n+'" aria-label="Shuttle '+n+'"></button>'}).join('')+'</div>').join('');
   return '<div class="pn" style="border-radius:20px;padding:18px 20px"><div class="sb" style="align-items:baseline"><span class="lab">COURT BOOKING</span><span class="d" style="font-size:30px">'+A(c.COURT)+'</span></div><div style="font-size:15px;color:var(--mu)">'+esc(c.loc)+' · '+courtSum(c.d)+(c.pk?' · share of court package (Rebels)':'')+'</div>'+
-   (c.pk?'':'<div class="row" style="flex-wrap:wrap;gap:6px"><span class="lab" style="margin-right:4px">PAID BY</span>'+orgChips(c.f.cby,'cby')+'</div>')+'</div>'+
+   (c.pk?'':'<div class="row" style="flex-wrap:wrap;gap:6px"><span class="lab" style="margin-right:4px">PAID BY</span>'+pbUI('cby')+'</div>')+'</div>'+
    '<div class="pn" style="border-radius:20px;padding:18px 20px"><div class="sb" style="align-items:baseline"><span class="lab">SHUTTLES</span><span class="d" style="font-size:30px">'+A(c.shut)+'</span></div>'+
    '<div style="font-size:15px;color:#C9DAEA"><b style="color:var(--y)">AED '+c.PER.toFixed(2)+' per shuttle</b> · '+u+' used = '+A(c.shut)+'</div>'+tubeRows+
    '<div style="font-size:13px;color:var(--mu)">'+(sl?sl.left+' shuttles left in stock · '+tubesTxt(sl.left):'No shuttle stock yet – add it in Rebels → Add entry → Shuttle stock')+' · tap the last shuttle again to remove one</div></div>'+
    '<div class="pn" style="border-radius:20px;padding:18px 20px"><div class="sb" style="align-items:baseline"><span class="lab">OTHER</span><span class="d" style="font-size:30px">'+A(c.oth)+'</span></div>'+
-   '<div class="row" style="flex-wrap:wrap">'+c.f.oth.map((o,i)=>'<span class="box" style="display:flex;align-items:center;gap:8px;padding:4px 4px 4px 14px">'+esc(o.lab||'Misc')+' · AED '+num(o.amt).toFixed(2)+(o.by?' · '+esc(nameOf(o.by)):'')+'<button class="ib" style="width:34px;height:34px;font-size:16px;background:var(--pn);color:var(--mu)" data-a="rmoth" data-x="'+i+'">×</button></span>').join('')+
-   '<input id="olab" class="inp" style="height:44px;width:160px;font-size:15px" placeholder="What for?"><input id="oamt" class="inp" type="number" inputmode="decimal" style="height:44px;width:100px;font-size:15px" placeholder="AED"><button class="gh" data-a="addoth">+ Add expense</button></div>'+
-   ((S.orgs||[]).length?'<div class="row" style="gap:6px;flex-wrap:wrap"><span class="lab" style="margin-right:4px">PAID BY</span>'+orgChips(ui.oby||S.lastBy,'oby')+'</div>':'')+'</div>'}
+   '<div class="row" style="flex-wrap:wrap">'+c.f.oth.map((o,i)=>'<span class="box" style="display:flex;align-items:center;gap:8px;padding:4px 4px 4px 14px">'+esc(o.lab||'Misc')+' · AED '+num(o.amt).toFixed(2)+(o.by?' · '+esc(shLab(o.by,o.sh,o.amt)):'')+'<button class="ib" style="width:34px;height:34px;font-size:16px;background:var(--pn);color:var(--mu)" data-a="rmoth" data-x="'+i+'">×</button></span>').join('')+
+   '<input id="olab" class="inp" style="height:44px;width:160px;font-size:15px" placeholder="What for?" value="'+esc(ui.olab||'')+'" data-i="olab"><input id="oamt" class="inp" type="number" inputmode="decimal" style="height:44px;width:100px;font-size:15px" placeholder="AED" value="'+esc(ui.oamt||'')+'" data-i="oamt"><button class="gh" data-a="addoth">+ Add expense</button></div>'+
+   ((S.orgs||[]).length?'<div class="row" style="gap:6px;flex-wrap:wrap"><span class="lab" style="margin-right:4px">PAID BY</span>'+pbUI('oth')+'</div>':'')+'</div>'}
 function vKMulti(sel,title){const sum=k=>sel.reduce((a,s)=>a+s[k],0),vi=sum('inv'),vr=sum('ret'),vs=vr-vi,pls=sum('pl'),U=unpaidList(sel);
   const tile=(l,v,c)=>'<div class="mt"><div>'+l+'</div><b class="d" style="color:'+(c||'var(--tx)')+'">'+v+'</b></div>';
   const rows=sel.slice().reverse().map(s=>{const o=ui.open===s.d;
@@ -2055,15 +2090,15 @@ function vRebels(){const p=perOf(),R=rebels(p),R0=rebels({m:'all'}),t=TODAY(),r=
      '<div class="row" style="gap:8px;margin-top:4px"><button class="ol sm" data-a="entnew" data-x="pay" data-y="'+o+'">Record payback</button><button class="ol sm" data-a="entnew" data-x="xfer" data-y="'+o+'">Transfer</button></div></div>'}).join('')+'</div>':'<div class="warn yel">Pick up to 5 organizers in Settings – each gets a partner card here.</div>';
   const pk=ENT('pkg').slice().sort((a,b)=>b.d<a.d?-1:1),stc=stockLeft(),stocks=ENT('stock');
   const pkC=pk.map(e=>{const ds=(e.dates||[]).slice().sort(),pld=ds.filter(d=>d<=t&&S.games[d]&&S.games[d].st).length;
-    return '<div class="pn" style="gap:8px"><div class="sb"><b>Court package · '+esc(e.loc||'')+'</b><button class="ol sm" data-a="entedit" data-x="'+e.id+'">Edit</button></div><div style="font-size:14px;color:var(--mu)">'+(e.nc||1)+' court'+((e.nc||1)>1?'s':'')+' · '+hrsL(num(e.hrs)||0)+' · '+A0(num(e.amt))+' paid by '+esc(orgName(e.by))+' · '+A(num(e.amt)/Math.max(1,ds.length))+' per session</div>'+
+    return '<div class="pn" style="gap:8px"><div class="sb"><b>Court package · '+esc(e.loc||'')+'</b><button class="ol sm" data-a="entedit" data-x="'+e.id+'">Edit</button></div><div style="font-size:14px;color:var(--mu)">'+(e.nc||1)+' court'+((e.nc||1)>1?'s':'')+' · '+hrsL(num(e.hrs)||0)+' · '+A0(num(e.amt))+' paid by '+esc(shLab(e.by,e.sh,e.amt)||'—')+' · '+A(num(e.amt)/Math.max(1,ds.length))+' per session</div>'+
      '<div class="row" style="flex-wrap:wrap;gap:6px">'+ds.map(d=>{const post=e.post&&e.post[d],played=d<=t&&S.games[d]&&S.games[d].st;return '<span class="badge'+(played?' ok':'')+'">'+dshort(d)+' · '+(played?'Played':post?'Postponed from '+dshort(post):'Upcoming')+'</span>'}).join('')+'</div><div style="font-size:13px;font-weight:600">'+pld+' of '+ds.length+' played</div></div>'}).join('');
   const per=stocks.length?rebels({m:'all'}).list.filter(s=>s.d>=stocks.map(e=>e.d).sort()[0]):[],avg=per.length?per.reduce((a,s)=>a+num(s.f.used),0)/per.length:0;
   const stC=stc?'<div class="pn" style="gap:8px"><div class="sb"><b>Shuttle stock</b><span class="d" style="font-size:26px;color:'+(stc.left<4*SPT()?'var(--bad)':'var(--y)')+'">'+stc.left+' left · '+tubesTxt(stc.left)+'</span></div><div class="tl"><div style="width:'+Math.max(0,Math.min(100,stc.left/Math.max(1,stc.bought)*100))+'%"></div></div>'+
     '<div style="font-size:13px;color:var(--mu)">'+stc.bought+' bought · '+stc.used+' used · AED '+shuttlePrice(t).toFixed(2)+' per shuttle'+(avg?' · ≈ '+avg.toFixed(1)+' per session · ≈ '+Math.floor(stc.left/avg)+' sessions left':'')+'</div>'+
-    (stc.left<4*SPT()?'<div class="warn yel">Low stock: under 4 tubes – time to re-order.</div>':'')+stocks.slice().reverse().map(e=>'<div class="row" style="font-size:14px;gap:8px"><span style="flex:1">'+dlab(e.d)+' · '+num(e.tubes)+' tubes · '+A0(num(e.amt))+' · '+esc(orgName(e.by))+'</span><button class="ol sm" data-a="entedit" data-x="'+e.id+'">Edit</button></div>').join('')+'</div>':'';
+    (stc.left<4*SPT()?'<div class="warn yel">Low stock: under 4 tubes – time to re-order.</div>':'')+stocks.slice().reverse().map(e=>'<div class="row" style="font-size:14px;gap:8px"><span style="flex:1">'+dlab(e.d)+' · '+num(e.tubes)+' tubes · '+A0(num(e.amt))+' · '+esc(shLab(e.by,e.sh,e.amt)||'—')+'</span><button class="ol sm" data-a="entedit" data-x="'+e.id+'">Edit</button></div>').join('')+'</div>':'';
   const flt=ui.ef||'all',EN=entries(p).filter(x=>flt==='all'||x.k===flt||(flt==='cash'||flt==='bank')&&x.k==='coll'&&x.lab.endsWith(' · '+flt)),tagC={put:'#FF9F43',coll:'#3DDC97',pb:'#5AA9E6'},tagL={put:'Put in',coll:'Collected',pb:'Payback'};
   const ent='<section class="pn" style="gap:8px"><div class="sb"><span class="lab">ENTRIES</span><div class="row" style="gap:6px">'+[['all','All'],['put','Put in'],['coll','Collected'],['cash','Cash'],['bank','Bank'],['pb','Paybacks']].map(([k,l])=>'<button class="fc sm'+(flt===k?' on':'')+'" data-a="ef" data-x="'+k+'">'+l+'</button>').join('')+'</div></div>'+
-   (EN.length?EN.slice(0,60).map(x=>'<div class="erow'+(x.id?' tap':'')+'"'+(x.id?' data-a="entedit" data-x="'+x.id+'"':'')+'><span style="width:84px;color:var(--mu)">'+dshort(x.d)+'</span><span class="etag" style="background:'+tagC[x.k]+'">'+tagL[x.k]+'</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.lab)+(x.who?' · '+esc(nameOf(x.who)):'')+(x.auto?' <small style="color:var(--mu)">auto</small>':'')+'</span><b>'+A0(x.amt)+'</b></div>').join(''):'<div class="empty" style="padding:10px">No entries in this period.</div>')+'</section>';
+   (EN.length?EN.slice(0,60).map(x=>'<div class="erow'+(x.id?' tap':'')+'"'+(x.id?' data-a="entedit" data-x="'+x.id+'"':'')+'><span style="width:84px;color:var(--mu)">'+dshort(x.d)+'</span><span class="etag" style="background:'+tagC[x.k]+'">'+tagL[x.k]+'</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(x.lab)+(x.wl!=null?(x.wl?' · '+esc(x.wl):''):x.who?' · '+esc(nameOf(x.who)):'')+(x.auto?' <small style="color:var(--mu)">auto</small>':'')+'</span><b>'+A0(x.amt)+'</b></div>').join(''):'<div class="empty" style="padding:10px">No entries in this period.</div>')+'</section>';
   const F=forecast(),BP=betterPlan(),rows=[...orgs.map(o=>[nameOf(o),ox(o)]),...extra.map(x=>[xn(x),x])],tot=rows.reduce((a,r)=>a+r[1].put,0);
   const fc='<section class="pn" style="gap:12px"><div class="sb"><span class="lab">PARTNERS &amp; FORECAST</span><span class="lab">ALL TIME</span></div>'+(rows.length?'<table><thead><tr><th>ORGANISER</th><th>INVESTED</th><th>COLLECTED</th><th>BALANCE WITH HIM</th><th style="width:30%">SHARE OF INVESTMENT</th></tr></thead><tbody>'+rows.map(([nm,x])=>{const sh=tot?x.put/tot*100:0;
     return '<tr><td><b>'+esc(nm)+'</b></td><td>'+A0(x.put)+'</td><td>'+A0(x.hold)+'</td><td style="font-weight:700;color:'+(x.pos>=-.5?'var(--ok)':'#FF9F43')+'">'+(Math.abs(x.pos)<.5?'Even':(x.pos>0?'+':'−')+A0(Math.abs(x.pos)))+'</td><td><div class="tl"><div style="width:'+sh+'%"></div></div><small>'+Math.round(sh)+'%</small></td></tr>'}).join('')+
@@ -2099,7 +2134,7 @@ function vBk(){const e=ui.bk,D=S.days[e.d]||{},g=S.games[e.d],pld=!!(g&&g.st);
   return '<div class="modal" data-a="closebk"><div class="pn" data-a="noop" style="gap:14px"><div class="sb"><div class="laby">COURT BOOKING</div><button class="ib" data-a="closebk">×</button></div>'+
    '<div style="font-size:15px"><b>'+dlab(e.d)+'</b> · '+esc(D.loc||'')+'<br><small style="color:var(--mu)">'+courtsOf(e.d).map(c=>esc(c.n)+' '+hrsL(num(c.h))).join(' + ')+' = '+hrsL(courtHrs(e.d))+'</small></div>'+
    '<label class="fl">Court price (AED)<input class="gei" type="number" inputmode="decimal" min="0" step="0.01" value="'+esc(e.court)+'" data-i="bk_court" placeholder="AED"></label>'+
-   '<div class="lab">PAID BY</div><div class="row" style="flex-wrap:wrap;gap:6px">'+orgChips(e.by,'bkby')+'</div>'+
+   '<div class="lab">PAID BY</div>'+pbUI('bk')+
    '<div class="sb"><button class="ol" style="color:var(--bad);border-color:var(--bad)" data-a="bkdel">Delete</button><button class="btn" data-a="bksave">Save</button></div>'+
    '<div style="font-size:12px;color:var(--mu)">'+(pld?'Delete clears only this booking’s price and paid by – games and payments stay.':'Delete removes this unplayed session and its leftover data.')+'</div></div></div>'}
 function vEnt(){const e=ui.ent,t2=e.t,types=[...(e.t==='pkg'?[['pkg','Court package']]:[]),['stock','Shuttle stock'],['oth','Other expense'],['top','Top-up'],['pay','Payback'],['xfer','Transfer']];
@@ -2114,12 +2149,13 @@ function vEnt(){const e=ui.ent,t2=e.t,types=[...(e.t==='pkg'?[['pkg','Court pack
   return '<div class="modal" data-a="closeent"><div class="pn" data-a="noop" style="gap:14px"><div class="sb"><div class="laby">'+(e.id?'EDIT ENTRY':'ADD ENTRY')+'</div><button class="ib" data-a="closeent">×</button></div>'+
    '<div class="row" style="flex-wrap:wrap;gap:6px">'+types.map(([k,l])=>'<button class="fc sm'+(t2===k?' on':'')+'" data-a="entt" data-x="'+k+'"'+(e.id&&k!==t2?' disabled':'')+'>'+l+'</button>').join('')+'</div>'+body+
    '<div style="display:grid;grid-template-columns:1fr 2fr;gap:12px">'+fl('Amount (AED)'+per,inp('amt'))+fl('Note',inp('note','text','optional'))+'</div>'+
-   (ft?'<div class="lab">FROM</div><div class="row" style="flex-wrap:wrap;gap:6px">'+orgChips(e.from,'enfrom')+'</div><div class="lab">TO</div><div class="row" style="flex-wrap:wrap;gap:6px">'+orgChips(e.to,'ento')+'</div>':'<div class="lab">PAID BY</div><div class="row" style="flex-wrap:wrap;gap:6px">'+orgChips(e.by,'enby')+'</div>')+
+   (ft?'<div class="lab">FROM</div><div class="row" style="flex-wrap:wrap;gap:6px">'+orgChips(e.from,'enfrom')+'</div><div class="lab">TO</div><div class="row" style="flex-wrap:wrap;gap:6px">'+orgChips(e.to,'ento')+'</div>':'<div class="lab">'+(t2==='top'?'TOPPED UP BY':'PAID BY')+'</div>'+pbUI('ent',t2==='top'))+
    '<div class="sb">'+(e.id?'<button class="ol" style="color:var(--bad);border-color:var(--bad)" data-a="entdel">Delete</button>':'<span></span>')+'<button class="btn" data-a="entsave">Save entry</button></div></div></div>'}
 function entSave(){const e=ui.ent,a=num(e.amt);if(!a)return toast('Enter an amount');if(e.t==='pkg'&&!e.dates.length)return toast('Pick the session dates covered');if(e.t==='stock'&&!num(e.tubes))return toast('Enter tubes bought');
   if((e.t==='pay'||e.t==='xfer')&&(!e.from||!e.to||e.from===e.to))return toast('Pick From and To');
+  if(e.t==='top'&&e.pb&&e.pb.ids.length>1)e.pb.ids=e.pb.ids.slice(0,1);if(e.t!=='pay'&&e.t!=='xfer'&&e.pb){const er=pbErr(e.pb,a);if(er)return toast(er)}
   const o={id:e.id||'e'+(S.eid++),t:e.t,d:e.d||TODAY(),amt:a,note:e.note||''};
-  if(e.t==='pay'||e.t==='xfer'){o.from=e.from;o.to=e.to}else{o.by=e.by||'';if(o.by)S.lastBy=o.by}
+  if(e.t==='pay'||e.t==='xfer'){o.from=e.from;o.to=e.to}else{const q=e.pb?pbOut(e.pb,a):{by:e.by||''};o.by=q.by;if(q.sh)o.sh=q.sh;if(o.by)S.lastBy=o.by}
   if(e.t==='pkg'){o.loc=e.loc;o.nc=num(e.nc)||1;o.hrs=num(e.hrs)||0;o.dates=e.dates.slice().sort();o.post=e.post||{};o.d=e.d||TODAY()}if(e.t==='stock')o.tubes=num(e.tubes);
   const i=S.ent.findIndex(x=>x.id===o.id);if(i>=0)S.ent[i]=o;else S.ent.push(o);ui.ent=null;save();render();toast('Entry saved')}
 
@@ -2184,7 +2220,7 @@ function vReport(ds,title){const all=allCalc(),sel=all.filter(s=>ds.includes(s.d
   const tl=a=>'<div class="tl">'+a.map(([l,v])=>'<div><i>'+l+'</i><b>'+v+'</b></div>').join('')+'</div>';
   const secs=sel.map((s,k)=>{const g=S.games[s.d];
     const pay=s.ids.slice().sort((a,b)=>nameOf(a).localeCompare(nameOf(b))).map(id=>{const p=payOf(s.f,id);return tr([esc(nameOf(id)),p?'Paid · '+(p.m==='bank'?'Bank':'Cash')+(p.by?' · '+esc(nameOf(p.by)):''):'<b style="color:#C0392B">Not paid</b>',p?A(s.FEE):'—'])});
-    const ex=[tr(['Court booking',esc(s.loc)+' · '+courtSum(s.d)+(s.pk?' · package share':''),A(s.COURT)]),tr(['Shuttles',num(s.f.used)+' × '+A(s.PER),A(s.shut)])].concat(s.f.oth.map(o=>tr([esc(o.lab||'Misc'),o.by?esc(nameOf(o.by)):'',A(num(o.amt))])));
+    const ex=[tr(['Court booking',esc(s.loc)+' · '+courtSum(s.d)+(s.pk?' · package share':''),A(s.COURT)]),tr(['Shuttles',num(s.f.used)+' × '+A(s.PER),A(s.shut)])].concat(s.f.oth.map(o=>tr([esc(o.lab||'Misc'),o.by?esc(shLab(o.by,o.sh,o.amt)):'',A(num(o.amt))])));
     let gm='<div class="bar">GAMES</div><div>No games recorded.</div>';
     if(g&&(g.hist.length||g.st)){const cnt=counts(g,false),tot=g.hist.reduce((a,h)=>a+h.s,0);
       const rows=g.hist.slice().reverse().sort((a,b)=>a.c-b.c).map((h,j)=>{const tie=h.sa===h.sb,aw=h.sa>h.sb;return tr([j+1,esc(cname(s.d,h.c-1))+' · '+hlab(h),esc(tn(h,0)),'<b>'+h.sa+' – '+h.sb+'</b>',esc(tn(h,1)),tie?'Draw':esc(tn(h,aw?0:1)),fmt(h.s)])});
@@ -2349,17 +2385,19 @@ const act={
  qr:(x,y)=>{ui.qr={id:x,ds:y?y.split(','):[ui.fsel]};render()},closeqr:()=>{ui.qr=null;render()},
  tube:x=>{const f=fin(),n=+x;f.used=n===num(f.used)?n-1:n;fdone()},
  cby:x=>{fin().cby=x;S.lastBy=x;fdone()},bkby:x=>{ui.bk.by=x;render()},
- bkedit:x=>{const f=S.fin[x];ui.bk={d:x,court:f&&num(f.court)?f.court:'',by:(f&&f.cby)||(S.lastBy&&isOrg(S.lastBy)?S.lastBy:(S.orgs[0]||''))};render()},closebk:()=>{ui.bk=null;render()},
- bksave:()=>{const e=ui.bk;if(!num(e.court))return toast('Enter the court price');if(!e.by)return toast('Pick who paid');const f=finOf(e.d,true);f.court=e.court;f.cby=e.by;S.lastBy=e.by;S.def.court=e.court;ui.bk=null;save();render();toast('Booking saved')},
+ bkedit:x=>{const f=S.fin[x];ui.bk={d:x,court:f&&num(f.court)?f.court:'',by:(f&&f.cby)||(S.lastBy&&isOrg(S.lastBy)?S.lastBy:(S.orgs[0]||''))};ui.bk.pb=pbInit(ui.bk.by,f&&f.csh);render()},closebk:()=>{ui.bk=null;render()},
+ bksave:()=>{const e=ui.bk;if(!num(e.court))return toast('Enter the court price');const er=pbErr(e.pb,e.court);if(er)return toast(er);const q=pbOut(e.pb,e.court),f=finOf(e.d,true);f.court=e.court;f.cby=q.by;if(q.sh)f.csh=q.sh;else delete f.csh;S.lastBy=q.by;ui.cpb=null;S.def.court=e.court;ui.bk=null;save();render();toast('Booking saved')},
  bkdel:()=>{const e=ui.bk,g=S.games[e.d],pld=!!(g&&(g.st||g.hist.length));if(!confirm(pld?'Clear the price and paid by of this booking?':'Delete this unplayed session booking ('+dlab(e.d)+')?'))return;
-   if(pld){const f=S.fin[e.d];if(f){f.court='';f.cby=''}}else delSess(e.d);ui.bk=null;save();render();toast('Booking deleted')},
+   if(pld){const f=S.fin[e.d];if(f){f.court='';f.cby='';delete f.csh}}else delSess(e.d);ui.bk=null;save();render();toast('Booking deleted')},
  cnt:x=>{const s=calc(ui.fsel),f=fin();f.cnt=f.cnt||{};f.cnt[x]=!s.ids.includes(x);fdone()},oby:x=>{ui.oby=x;S.lastBy=x;render()},
- addoth:()=>{const l=($('#olab').value||'').trim(),a=num($('#oamt').value);if(!a)return toast('Enter an amount');fin().oth.push({lab:l||'Misc',amt:a,by:ui.oby||S.lastBy||''});fdone()},
+ addoth:()=>{const l=($('#olab').value||'').trim(),a=num($('#oamt').value);if(!a)return toast('Enter an amount');const pb=othPb();if(!pb.ids.length&&(S.orgs||[]).length)return toast('Pick who paid');ui.oamt=String(a);pbFill(pb,a);const er=pb.ids.length?pbErr(pb,a):'';if(er)return toast(er);const q=pb.ids.length?pbOut(pb,a):{by:S.lastBy||''},o={lab:l||'Misc',amt:a,by:q.by};if(q.sh)o.sh=q.sh;fin().oth.push(o);if(q.by)S.lastBy=q.by;ui.olab='';ui.oamt='';pb.tch=[];pb.amt={};pbFill(pb,0);fdone()},
+ pbt:(x,y)=>{const single=/1$/.test(y),key=single?y.slice(0,-1):y,P2=PB[key],pb=P2.st();if(!pb)return;const i=pb.ids.indexOf(x);if(single)pb.ids=[x];else if(i>=0)pb.ids.splice(i,1);else pb.ids.push(x);pb.tch=pb.tch.filter(k=>k!==x);if(key==='ent')ui.ent.by=pb.ids[0]||'';if(key==='bk')ui.bk.by=pb.ids[0]||'';if(pb.ids[0])S.lastBy=pb.ids[0];pbFill(pb,P2.tot());if(P2.save)P2.save();render()},
+ pbeq:(x,y)=>{const P2=PB[y],pb=P2.st();if(!pb)return;pb.tch=[];pbFill(pb,P2.tot());if(P2.save)P2.save();render()},
  rmoth:x=>{fin().oth.splice(+x,1);fdone()},
  open:x=>{ui.open=ui.open===x?null:x;render()},
  rpm:x=>{ui.rp={m:x};render()},ef:x=>{ui.ef=x;render()},
- entnew:(x,y)=>{ui.ent={t:x,d:TODAY(),amt:'',by:(x!=='pay'&&x!=='xfer'&&y)?y:(S.lastBy||''),from:y||'',to:'',note:'',tubes:'',loc:S.locs[0]||'',nc:1,hrs:2,dates:[]};render()},
- entedit:x=>{const e=S.ent.find(o=>o.id===x);if(!e)return;ui.ent=JSON.parse(JSON.stringify(Object.assign({dates:[],tubes:'',nc:1,hrs:2,loc:'',from:'',to:'',by:''},e)));render()},
+ entnew:(x,y)=>{ui.ent={t:x,d:TODAY(),amt:'',by:(x!=='pay'&&x!=='xfer'&&y)?y:(S.lastBy||''),from:y||'',to:'',note:'',tubes:'',loc:S.locs[0]||'',nc:1,hrs:2,dates:[]};ui.ent.pb=pbInit(ui.ent.by&&isOrg(ui.ent.by)?ui.ent.by:'',null);render()},
+ entedit:x=>{const e=S.ent.find(o=>o.id===x);if(!e)return;ui.ent=JSON.parse(JSON.stringify(Object.assign({dates:[],tubes:'',nc:1,hrs:2,loc:'',from:'',to:'',by:''},e)));ui.ent.pb=pbInit(e.by,e.sh);render()},
  closeent:()=>{ui.ent=null;render()},entt:x=>{ui.ent.t=x;render()},
  enday:x=>{const a=ui.ent.dates,i=a.indexOf(x);if(i>=0)a.splice(i,1);else a.push(x);render()},
  enfrom:x=>{ui.ent.from=x;render()},ento:x=>{ui.ent.to=x;render()},enby:x=>{ui.ent.by=x;render()},
@@ -2399,8 +2437,10 @@ document.addEventListener('input',e=>{const el=e.target,k=el.dataset.i;if(!k)ret
   else if(k==='sc_n'){ui.sc.courts[+el.dataset.x].n=el.value}
   else if(k==='cta_n'){if(ui.cta)ui.cta.n=el.value}else if(k==='cta_c'){if(ui.cta)ui.cta.cost=el.value}
   else if(k.startsWith('am_')){ui.am[k.slice(3)]=el.value}
-  else if(k==='bk_court'){if(ui.bk)ui.bk.court=el.value}
-  else if(k.startsWith('f_')){const f=k.slice(2);finOf(ui.fsel,true)[f]=el.value;S.def[f]=el.value;save();ui.saved='✓ Auto-saved';const s=$('#fsaved');if(s)s.textContent=ui.saved;clearTimeout(window.__fr);window.__fr=setTimeout(()=>{const a=document.activeElement,id=a&&a.dataset.i;render();if(id){const n=document.querySelector('[data-i="'+id+'"]');if(n){n.focus();const v=n.value;try{n.setSelectionRange(v.length,v.length)}catch(err){}}}},700)}
+  else if(k==='bk_court'){if(ui.bk){ui.bk.court=el.value;pbTot('bk')}}
+  else if(k==='olab'){ui.olab=el.value}else if(k==='oamt'){ui.oamt=el.value;pbTot('oth')}
+  else if(k.startsWith('pb_')){pbType(k.slice(3),el.dataset.x,el.value)}
+  else if(k.startsWith('f_')){const f=k.slice(2);finOf(ui.fsel,true)[f]=el.value;S.def[f]=el.value;if(f==='court')pbTot('cby');save();ui.saved='✓ Auto-saved';const s=$('#fsaved');if(s)s.textContent=ui.saved;clearTimeout(window.__fr);window.__fr=setTimeout(()=>{const a=document.activeElement,id=a&&a.dataset.i;render();if(id){const n=document.querySelector('[data-i="'+id+'"]');if(n){n.focus();const v=n.value;try{n.setSelectionRange(v.length,v.length)}catch(err){}}}},700)}
   else if(k.startsWith('ge_')){const e=ui.ge,f=k.slice(3);e[f]=el.value;if(f==='en'&&e.st&&el.value){let m=(tms(e.d,el.value)-tms(e.d,e.st))/60000;if(m<=0)m+=1440;e.du=Math.round(m);$('#ge_du').value=e.du}
     else if((f==='st'||f==='du')&&$('#ge_en'))$('#ge_en').value=e.st&&num(e.du)?hm(tms(e.d,e.st)+num(e.du)*60000):''}
   else if(k.startsWith('se_')){ui.se[k.slice(3)]=el.value}
@@ -2408,7 +2448,7 @@ document.addEventListener('input',e=>{const el=e.target,k=el.dataset.i;if(!k)ret
   else if(k==='ap_q'){ui.ap.q=el.value;$('#aplist').innerHTML=vAPList()}
   else if(k==='ap_cn'){ui.ap.courts[+el.dataset.x].n=el.value}else if(k==='ap_cost'){ui.ap.cost=el.value}else if(k==='ap_sh'){ui.ap.sh=el.value}
   else if(k==='er_sa'||k==='er_sb'){const r=ui.er.r[el.dataset.x]=ui.er.r[el.dataset.x]||{sa:'',sb:''};r[k.slice(3)]=el.value;if(el.value!==''&&!r.p)r.p='y'}
-  else if(k.startsWith('en_')){ui.ent[k.slice(3)]=el.value}
+  else if(k.startsWith('en_')){ui.ent[k.slice(3)]=el.value;if(k==='en_amt')pbTot('ent')}
   else if(k==='g_pts'||k==='fp_pts'||k==='lv_pts'){const g=CG(),v=Math.round(num(el.value));if(v<1||v>99)return;
     if(k==='g_pts'){const o=+g.pts;g.pts=v;S.def.pts=v;/* H8: next session starts with this value */(g.fp||[]).forEach(x=>{if(+x.pts===o||+x.pts===v)delete x.pts});(g.live||[]).forEach(L=>{if(+L.pts===o)L.pts=v})}
     else if(k==='fp_pts'){const x=(g.fp||[]).find(o=>o.n==el.dataset.x);if(x){if(v===+g.pts)delete x.pts;else x.pts=v}}
@@ -3260,7 +3300,7 @@ ui.lg={step:'pick'};lgRender();
 /* test hooks (headless checks) */
 window.RB={get S(){return S},set S(v){S=v},G,planFull,rateInfo,checkGame,fmtOK,gType,isF,isDum,isStrong,powerSet,schedOnce,planCtx,fullSlots,save,render,act,ui,migrate,fullIds,get LAST(){return LASTPLAN},ratings,counts,sendCourt,erSave,snapList,snapTake,dataOnly,scoreErr,gp,get SY(){return SY},syncNow,vStat,allCalc,rebels,vRebels,impText,VIEW,GM,ADMIN,replaceAll,undoRestore,canUndo,fpSync,AUTH,get ACC(){return ACC},lockApp,enterAs,lgPassword,remember,lhash,sha256,liveUrl,benchRows,rotCourts,subsPoll,lclPoll,hKey,get ui(){return ui},planLive,nextFor,saveGame,justPlayed,onCourt,clashOf,fpDone,fpCur,qOf,assignGame,waLive,TODAY,autoNext,rebelUpdate,rebelCheck,rbTimes,inOT,fullMin,bookStart,
   /* v25 */cpTimes,cpTargets,cpReport,rbThink,get RBM(){return RBM},rbH,addCourt,courtRate,courtEnd,courtStart,rbAheadOpts,rbAddBonus,rbSpare,rbBlink,get RC(){return RC},rbSync,footRender,chatRender,rbReact,lgPassword,lgAfter,get SPR(){return SPR},rbSnap};
-/* v26.1 test hooks */Object.assign(window.RB,{lrnEdit,plv,lrnPair,lrnMix,lrnReset,lrnSummary,plvNotes,resAdj,geSave,benchPlayed,idleFrom,recordOverride,running,TODAY,tms,hm,rebelNotes});
+/* v27 test hooks */Object.assign(window.RB,{shOf,shLab,pbInit,pbFill,pbOut,pbErr,pbType,PB,entries,entSave,cpb,othPb,shuttlePrice});/* v26.1 test hooks */Object.assign(window.RB,{lrnEdit,plv,lrnPair,lrnMix,lrnReset,lrnSummary,plvNotes,resAdj,geSave,benchPlayed,idleFrom,recordOverride,running,TODAY,tms,hm,rebelNotes});
 
 })();
 </script>
